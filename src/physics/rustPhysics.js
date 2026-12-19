@@ -77,3 +77,45 @@ export function stepRustPhysics(sim, frame) {
   sim.normals.set(view(9, sim.normals.length));
   sim.crinkle.set(view(10, sim.crinkle.length));
 }
+
+// The scan photos already match the mirrored, cover-cropped video coordinates.
+export function buildRustAvatar(captures, garmentDepth) {
+  if (!physics || captures.length !== 4) throw new Error('Four completed views are required');
+  const { width, height } = captures[0];
+  if (!physics.avatar_configure(width, height)) throw new Error('Invalid scan resolution');
+  try {
+    for (let i = 0; i < captures.length; i++) {
+      const capture = captures[i];
+      const { rig, aspect, demo, pixels } = capture;
+      const meta = [rig.shMid, rig.right, rig.down, rig.forward]
+        .flatMap(({ x, y, z }) => [x, y, z]);
+      meta.push(rig.shoulderWidth, rig.torsoHeight, aspect, demo ? 0 : 1);
+      new Float32Array(physics.memory.buffer, physics.avatar_meta(i), 16).set(meta);
+      new Uint8Array(physics.memory.buffer, physics.avatar_pixels(i), pixels.length).set(pixels);
+    }
+
+    const front = captures[0];
+    const { rig, aspect, mirrored, landmarks } = front;
+    const zScale = Math.max(rig.shoulderWidth * 1.25, Math.max(aspect * 1.15, 1.15) * 0.42);
+    const rigNames = mirrored ? { 11: 'shL', 12: 'shR', 13: 'elL', 14: 'elR', 15: 'wrL', 16: 'wrR', 23: 'hipL', 24: 'hipR' }
+      : { 11: 'shR', 12: 'shL', 13: 'elR', 14: 'elL', 15: 'wrR', 16: 'wrL', 23: 'hipR', 24: 'hipL' };
+    const points = new Float32Array(33 * 4);
+    for (let i = 0; i < 33; i++) {
+      const landmark = landmarks[i];
+      const fitted = rig[rigNames[i]];
+      if (!landmark) continue;
+      const x = (mirrored ? 0.5 - landmark.x : landmark.x - 0.5) * 2 * aspect;
+      const y = (0.5 - landmark.y) * 2;
+      const z = -(landmark.z ?? 0) * zScale;
+      const visible = landmark.x >= 0 && landmark.x <= 1 && landmark.y >= 0 && landmark.y <= 1;
+      points.set([fitted?.x ?? x, fitted?.y ?? y, fitted?.z ?? z, visible ? landmark.visibility ?? 1 : 0], i * 4);
+    }
+    new Float32Array(physics.memory.buffer, physics.avatar_points(), points.length).set(points);
+    if (!physics.avatar_generate(garmentDepth)) throw new Error('Body reconstruction failed. Try a clearer scan.');
+
+    const buffer = (id, Type) => new Type(physics.memory.buffer, physics.avatar_mesh_ptr(id), physics.avatar_mesh_len(id)).slice();
+    return { positions: buffer(0, Float32Array), normals: buffer(1, Float32Array), colors: buffer(2, Float32Array), indices: buffer(3, Uint32Array) };
+  } finally {
+    physics.avatar_clear();
+  }
+}

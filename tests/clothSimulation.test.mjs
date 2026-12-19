@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { initRustPhysics } from '../src/physics/rustPhysics.js';
+import { initRustPhysics, buildRustAvatar } from '../src/physics/rustPhysics.js';
+import { fitBodyUnderGarment } from '../src/avatar/garmentClearance.js';
 import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
 import { createGarmentFromPrompt } from '../src/clothes/garmentStylist.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
@@ -237,4 +238,63 @@ function makeSyntheticLandmarks(t = 0) {
   assert.equal((await createGarmentFromPrompt('something nice', GARMENT_CATALOG)).garment, null);
 }
 
-console.log(`All cloth simulation & pose rig tests passed (${GARMENT_CATALOG.length} garments verified).`);
+// 6. Four-view avatar reconstruction uses actual geometry and separate photo colors.
+{
+  const landmarks = makeSyntheticLandmarks(0);
+  landmarks[0] = { x: 0.5, y: 0.16, z: 0, visibility: 0.99 };
+  landmarks[25] = { x: 0.58, y: 0.80, z: 0, visibility: 0.99 };
+  landmarks[26] = { x: 0.42, y: 0.80, z: 0, visibility: 0.99 };
+  landmarks[27] = { x: 0.58, y: 0.96, z: 0, visibility: 0.99 };
+  landmarks[28] = { x: 0.42, y: 0.96, z: 0, visibility: 0.99 };
+  const front = ClothSimulation.extractBodyRig(landmarks, 16 / 9, true);
+  const directions = [
+    [{ x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }],
+    [{ x: 0, y: 0, z: -1 }, { x: 1, y: 0, z: 0 }],
+    [{ x: -1, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }],
+    [{ x: 0, y: 0, z: 1 }, { x: -1, y: 0, z: 0 }],
+  ];
+  const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+  const captures = directions.map(([right, forward], index) => {
+    const pixels = new Uint8Array(64 * 64 * 4);
+    for (let i = 0; i < pixels.length; i += 4) pixels.set([...colors[index], 255], i);
+    return { width: 64, height: 64, pixels, rig: { ...front, right, forward, down: { x: 0, y: -1, z: 0 } },
+      landmarks, mirrored: true, aspect: 16 / 9, demo: false };
+  });
+  const mesh = buildRustAvatar(captures, 0.12);
+  assert.ok(mesh.positions.length > 1000, 'Rust should build a volumetric body mesh');
+  assert.equal(mesh.positions.length, mesh.normals.length);
+  assert.equal(mesh.positions.length, mesh.colors.length);
+  assert.ok(mesh.indices.every((i) => i < mesh.positions.length / 3), 'All triangle indices must be valid');
+  assert.ok(mesh.positions.every(Number.isFinite));
+  assert.ok(mesh.colors.every((value) => Number.isFinite(value) && value >= 0 && value <= 1));
+  let red = false, green = false, blue = false, yellow = false;
+  for (let i = 0; i < mesh.colors.length; i += 3) {
+    const [r, g, b] = mesh.colors.subarray(i, i + 3);
+    red ||= r > 0.8 && g < 0.2 && b < 0.2;
+    green ||= g > 0.8 && r < 0.2 && b < 0.2;
+    blue ||= b > 0.8 && r < 0.2 && g < 0.2;
+    yellow ||= r > 0.8 && g > 0.8 && b < 0.2;
+  }
+  assert.ok(red && green && blue && yellow, 'All four photo views must contribute surface colors');
+  assert.throws(() => buildRustAvatar(captures.slice(0, 3), 0.12), /Four completed/);
+}
+
+// A frozen garment should hide intersections from the estimated body beneath it.
+{
+  const positions = new Float32Array([0, 0, 0.5, 2, 0, 0.5]);
+  const panel = {
+    geometry: {
+      index: { array: new Uint16Array([0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6]) },
+      attributes: {
+        position: { array: new Float32Array([-1,-1,0.2, 1,-1,0.2, -1,1,0.2, 1,1,0.2, -1,-1,-0.2, 1,-1,-0.2, -1,1,-0.2, 1,1,-0.2]) },
+        uv: { array: new Float32Array([0,0, 1,0, 0,1, 1,1, 0,0, 1,0, 0,1, 1,1]) },
+      },
+    },
+    material: { map: { flipY: false, image: { width: 2, height: 2, getContext: () => ({ getImageData: () => ({ data: new Uint8Array(16).fill(255) }) }) } } },
+  };
+  assert.ok(fitBodyUnderGarment(positions, { children: [panel] }));
+  assert.ok(positions[2] < 0.2, 'Body inside the shirt should be behind its surface');
+  assert.equal(positions[5], 0.5, 'Exposed body geometry should stay in place');
+}
+
+console.log(`All cloth simulation, pose rig and four-view avatar tests passed (${GARMENT_CATALOG.length} garments verified).`);

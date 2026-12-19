@@ -8,6 +8,7 @@ import { DemoActor } from './vision/demoActor.js';
 import { KinectFittingController } from './vision/kinectControls.js';
 import { PoseTracker } from './vision/poseTracker.js';
 import { initRustPhysics } from './physics/rustPhysics.js';
+import { AvatarScan } from './avatar/avatarScan.js';
 
 const DEFAULT_OPTIONS = {
   sizeScale: 1.0,
@@ -87,6 +88,7 @@ class VirtualTryOnApp {
       onResetOptions: () => this._resetOptions(),
       onStepGarment: (delta) => this._stepGarment(delta),
     });
+    this.scan = new AvatarScan(this);
   }
 
   async start() {
@@ -526,6 +528,11 @@ class VirtualTryOnApp {
   _animate() {
     requestAnimationFrame(() => this._animate());
 
+    if (this.scan.viewer.isOpen || this.scan.changingMode) {
+      this.lastFrameTime = performance.now();
+      return;
+    }
+
     const now = performance.now();
     const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
     this.lastFrameTime = now;
@@ -556,7 +563,7 @@ class VirtualTryOnApp {
       if (video.readyState >= 2 && video.videoWidth > 0) {
         srcW = video.videoWidth;
         srcH = video.videoHeight;
-        rawLandmarks = this.poseTracker.detect(video, now);
+        rawLandmarks = this.poseTracker.detect(video, now, this.scan.capturePending);
       }
     }
 
@@ -570,9 +577,10 @@ class VirtualTryOnApp {
     const activeLandmarks = this.lostTrackingFrames < 18 ? this.lastLandmarks : null;
     const viewAspect = this._getMediaAspect();
 
+    let rig = null;
     if (activeLandmarks) {
       this.renderer.setClothVisible(true);
-      const rig = this.sim.step(activeLandmarks, this.activeGarment, {
+      rig = this.sim.step(activeLandmarks, this.activeGarment, {
         dt,
         aspect: viewAspect,
         mirrored: this.mirrored,
@@ -599,6 +607,15 @@ class VirtualTryOnApp {
     });
 
     this.renderer.render();
+    if (this.scan.active) {
+      this.scan.update({
+        source: this.mode === 'demo' ? this.dom.demoCanvas : this.dom.video,
+        aspect: viewAspect,
+        rig: rawLandmarks ? rig : null,
+        landmarks: rawLandmarks ? activeLandmarks : null,
+        mask: this.poseTracker.scanMask,
+      });
+    }
   }
 
   _captureSnapshot() {

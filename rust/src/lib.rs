@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::ops::{Add, Mul, Sub};
 
+mod avatar;
 mod pose;
 
 #[derive(Clone, Copy, Default)]

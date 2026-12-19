@@ -85,6 +85,8 @@ export class DemoActor {
     const lm24 = { x: hipX - hipSpan, y: hipY, z: -twistZ * 0.5, visibility: 0.98 };
     const lm25 = { x: lm23.x + 0.008, y: hipY + 0.21, z: 0.02, visibility: 0.95 };
     const lm26 = { x: lm24.x - 0.008, y: hipY + 0.21, z: 0.02, visibility: 0.95 };
+    const lm27 = { x: lm25.x + 0.008, y: 0.96 + bounceY, z: 0.015, visibility: 0.95 };
+    const lm28 = { x: lm26.x - 0.008, y: 0.96 + bounceY, z: 0.015, visibility: 0.95 };
 
     const head = { x: shMidX + swayX * 0.15, y: shMidY - 0.108, z: -0.04, visibility: 0.99 };
 
@@ -117,6 +119,8 @@ export class DemoActor {
     landmarks[24] = lm24;
     landmarks[25] = lm25;
     landmarks[26] = lm26;
+    landmarks[27] = lm27;
+    landmarks[28] = lm28;
 
     this._drawStudioScene(landmarks);
     return landmarks;
@@ -164,6 +168,8 @@ export class DemoActor {
     const [h24x, h24y] = pt(24);
     const [k25x, k25y] = pt(25);
     const [k26x, k26y] = pt(26);
+    const [a27x, a27y] = pt(27);
+    const [a28x, a28y] = pt(28);
 
     // Legs
     ctx.lineCap = 'round';
@@ -172,8 +178,10 @@ export class DemoActor {
     ctx.beginPath();
     ctx.moveTo(h23x, h23y);
     ctx.lineTo(k25x, k25y);
+    ctx.lineTo(a27x, a27y);
     ctx.moveTo(h24x, h24y);
     ctx.lineTo(k26x, k26y);
+    ctx.lineTo(a28x, a28y);
     ctx.stroke();
 
     // Torso base mannequin (neutral skin/undergarment tone)

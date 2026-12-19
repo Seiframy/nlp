@@ -52,6 +52,8 @@
             <button id="btn-snapshot" class="primary-btn" type="button" title="Capture try-on photo">
               Snapshot
             </button>
+            <button id="btn-scan" class="primary-btn scan-btn" type="button">Save 3D scan</button>
+            <button id="btn-open-scan" class="icon-btn" type="button">Saved model</button>
           </div>
         </header>
 
@@ -78,6 +80,23 @@
               </div>
             </div>
           </div>
+          <section id="scan-panel" class="scan-panel hidden" aria-label="Four-view body scan">
+            <div class="scan-panel-heading">
+              <div>
+                <p class="scan-progress" id="scan-progress">View 1 of 4</p>
+                <h2 id="scan-title">Face the camera</h2>
+              </div>
+              <button id="scan-cancel" class="icon-btn" type="button">Cancel</button>
+            </div>
+            <p id="scan-instructions">Step back so your whole body is visible, and keep your arms slightly apart.</p>
+            <div id="scan-views" class="scan-views" aria-label="Captured angles"></div>
+            <p id="scan-message" class="scan-message" role="status">Waiting for body tracking.</p>
+            <div class="scan-actions">
+              <label class="scan-auto"><input id="scan-auto" type="checkbox" checked /> Auto capture</label>
+              <button id="scan-retake" class="secondary-btn" type="button" disabled>Retake previous</button>
+              <button id="scan-capture" class="primary-btn" type="button" disabled>Capture view</button>
+            </div>
+          </section>
         </div>
       </main>
 
@@ -164,6 +183,25 @@
       </aside>
     </div>
 
+    <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-heading">
+      <header class="avatar-header">
+        <div>
+          <h2 id="avatar-heading">Saved 3D fitting model</h2>
+          <p id="avatar-status" role="status">Creating your model</p>
+        </div>
+        <button id="avatar-close" class="icon-btn" type="button">Back to fitting room</button>
+      </header>
+      <div id="avatar-stage" class="avatar-stage" aria-label="Interactive 3D model"></div>
+      <footer class="avatar-toolbar">
+        <span>Drag to rotate · Scroll to zoom</span>
+        <div class="avatar-actions">
+          <button id="avatar-rotate" class="icon-btn" type="button" aria-pressed="true">Auto-rotate</button>
+          <button id="avatar-fullscreen" class="icon-btn" type="button">Project fullscreen</button>
+          <button id="avatar-photo" class="secondary-btn" type="button" disabled>Save photo</button>
+          <button id="avatar-export" class="primary-btn" type="button" disabled>Download GLB</button>
+        </div>
+      </footer>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

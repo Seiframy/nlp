@@ -331,6 +331,20 @@ export class ClothRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
+  captureGarment() {
+    const group = new THREE.Group();
+    group.name = 'Saved virtual garment';
+    for (const source of [this.clothMesh, this.sideMesh]) {
+      const geometry = source.geometry.clone();
+      const material = source.material.clone();
+      if (material.map) material.map = material.map.clone();
+      if (material.bumpMap) material.bumpMap = material.bumpMap.clone();
+      const mesh = new THREE.Mesh(geometry, material);
+      group.add(mesh);
+    }
+    return group;
+  }
+
   dispose() {
     this.panelGeometry.dispose();
     this.sideGeometry.dispose();

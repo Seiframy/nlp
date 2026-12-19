@@ -12,6 +12,7 @@ export class PoseTracker {
     this.lastTimestampMs = -1;
     this.delegate = 'GPU';
     this.ready = false;
+    this.scanMask = null;
   }
 
   async init(onStatus) {
@@ -47,7 +48,13 @@ export class PoseTracker {
     onStatus?.(`Pose tracker ready (${this.delegate})`);
   }
 
-  detect(videoElement, nowMs) {
+  async setScanMode(enabled) {
+    if (!this.ready) return;
+    await this.landmarker.setOptions({ outputSegmentationMasks: enabled });
+    this.scanMask = null;
+  }
+
+  detect(videoElement, nowMs, captureMask = false) {
     if (!this.ready || !this.landmarker) return null;
     if (!videoElement || videoElement.readyState < 2) return null;
 
@@ -56,11 +63,17 @@ export class PoseTracker {
     this.lastTimestampMs = ts;
 
     const result = this.landmarker.detectForVideo(videoElement, ts);
-    if (!result || !result.landmarks || result.landmarks.length === 0) {
-      return null;
+    this.scanMask = null;
+    try {
+      if (!result?.landmarks?.length) return null;
+      const mask = result.segmentationMasks?.[0];
+      if (captureMask && mask) {
+        this.scanMask = { width: mask.width, height: mask.height, data: mask.getAsFloat32Array().slice() };
+      }
+      return this.smoother.smooth(result.landmarks[0], ts / 1000);
+    } finally {
+      result?.close();
     }
-
-    return this.smoother.smooth(result.landmarks[0], ts / 1000);
   }
 
   reset() {

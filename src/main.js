@@ -7,6 +7,7 @@ import { ClothRenderer } from './render/clothRenderer.js';
 import { DemoActor } from './vision/demoActor.js';
 import { KinectFittingController } from './vision/kinectControls.js';
 import { PoseTracker } from './vision/poseTracker.js';
+import { initRustPhysics } from './physics/rustPhysics.js';
 
 const DEFAULT_OPTIONS = {
   sizeScale: 1.0,
@@ -645,5 +646,10 @@ class VirtualTryOnApp {
   }
 }
 
-const app = new VirtualTryOnApp();
-app.start();
+initRustPhysics().then(() => {
+  const app = new VirtualTryOnApp();
+  return app.start();
+}).catch((error) => {
+  console.error(error);
+  document.getElementById('status-text').textContent = error.message;
+});

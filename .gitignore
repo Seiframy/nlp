@@ -7,3 +7,4 @@ graphify-out/
 !.env.example
 *.log
 target/
+public/wasm/cloth_physics.wasm

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initRustPhysics } from '../src/physics/rustPhysics.js';
 import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
 import { createGarmentFromPrompt } from '../src/clothes/garmentStylist.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
 import { KinectFittingController } from '../src/vision/kinectControls.js';
 import { OneEuroFilter, PoseLandmarkSmoother } from '../src/vision/oneEuroFilter.js';
+
+await initRustPhysics(readFileSync(new URL('../public/wasm/cloth_physics.wasm', import.meta.url)));
 
 function makeSyntheticLandmarks(t = 0) {
   const sway = Math.sin(t * 2.0) * 0.06;

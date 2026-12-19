@@ -1,0 +1,24 @@
+{
+  "name": "atelier-ar-tryon",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Real-time AR Virtual Try-On with body tracking and realistic cloth crinkle physics",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node tests/clothSimulation.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.3.0",
+    "compromise": "^14.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

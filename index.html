@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Atelier AR — Real-Time Cloth Try-On Studio</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- AR Viewport Stage -->
+      <main class="stage-container">
+        <header class="stage-topbar">
+          <div class="brand">
+            <span class="brand-dot"></span>
+            <div>
+              <h1>Atelier AR</h1>
+              <p id="status-text">Initializing pose & cloth engine…</p>
+            </div>
+          </div>
+
+          <div class="stage-actions">
+            <div class="segmented" role="group" aria-label="Input source">
+              <button id="btn-mode-camera" class="seg-btn active" type="button">Live Camera</button>
+              <button id="btn-mode-demo" class="seg-btn" type="button">Demo Actor</button>
+            </div>
+
+            <select id="select-camera" class="camera-select hidden" title="Select camera device" aria-label="Camera device"></select>
+
+            <label class="icon-btn" title="Test with a video file">
+              <input id="input-video-file" type="file" accept="video/*" hidden />
+              <span>Video</span>
+            </label>
+
+            <button id="btn-fitting" class="icon-btn" type="button" title="Toggle Kinect-style hands-free Fitting Mode">
+              Fitting Mode
+            </button>
+            <button id="btn-mirror" class="icon-btn active" type="button" title="Mirror horizontal view">
+              Mirror
+            </button>
+            <button id="btn-skeleton" class="icon-btn" type="button" title="Toggle body tracking skeleton">
+              Skeleton
+            </button>
+            <button id="btn-wireframe" class="icon-btn" type="button" title="Toggle cloth physics mesh">
+              Mesh
+            </button>
+            <button id="btn-snapshot" class="primary-btn" type="button" title="Capture try-on photo">
+              Snapshot
+            </button>
+          </div>
+        </header>
+
+        <div class="viewport-frame" id="viewport-frame">
+          <video id="webcam-video" playsinline muted autoplay class="media-layer mirrored"></video>
+          <canvas id="demo-canvas" class="media-layer mirrored hidden"></canvas>
+          <canvas id="cloth-canvas" class="cloth-layer"></canvas>
+          <canvas id="kinect-canvas" class="kinect-layer hidden"></canvas>
+
+          <div id="tracking-badge" class="tracking-badge searching">
+            <span class="pulse-dot"></span>
+            <span id="tracking-label">Searching for body…</span>
+          </div>
+
+          <div id="camera-prompt" class="camera-prompt hidden">
+            <div class="prompt-card">
+              <h2 id="prompt-title">Camera Access Needed</h2>
+              <p id="prompt-desc">
+                Allow webcam access to track your body movement and drape clothes in real time, or try the built-in Studio Demo Actor.
+              </p>
+              <div class="prompt-buttons">
+                <button id="btn-retry-camera" class="primary-btn" type="button">Enable Camera</button>
+                <button id="btn-launch-demo" class="secondary-btn" type="button">Use Demo Actor</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- Garment Gallery & Physics Controls Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <div>
+            <h2>Garment Gallery</h2>
+            <span class="muted">Click any piece to drape on your body</span>
+          </div>
+          <label class="upload-pill" title="Upload your own garment PNG">
+            <input id="input-custom-garment" type="file" accept="image/*" hidden />
+            + Upload PNG
+          </label>
+        </div>
+
+        <section class="stylist-panel" aria-label="Garment stylist">
+          <div class="stylist-heading">
+            <div>
+              <h3>Describe your look</h3>
+              <span class="muted">Local NLP design assistant · no account needed</span>
+            </div>
+            <span class="stylist-spark" aria-hidden="true">✦</span>
+          </div>
+          <div id="stylist-messages" class="stylist-messages" role="log" aria-live="polite">
+            <div class="chat-message assistant">
+              Describe a color, fabric, and fit. I’ll create it and put it on the try-on stage.
+            </div>
+          </div>
+          <div class="stylist-suggestions" aria-label="Example outfit descriptions">
+            <button type="button" class="suggestion-chip" data-prompt="A cherry red oversized hoodie">Red oversized hoodie</button>
+            <button type="button" class="suggestion-chip" data-prompt="A navy denim jacket">Navy denim jacket</button>
+            <button type="button" class="suggestion-chip" data-prompt="An ivory cropped silk blouse">Ivory silk blouse</button>
+          </div>
+          <form id="stylist-form" class="stylist-form">
+            <label class="sr-only" for="stylist-input">Describe the garment you want to wear</label>
+            <input id="stylist-input" type="text" maxlength="180" placeholder="e.g. forest green relaxed hoodie" autocomplete="off" />
+            <button class="stylist-send" type="submit" aria-label="Generate and wear garment">↑</button>
+          </form>
+        </section>
+
+        <div id="category-tabs" class="category-tabs" role="tablist"></div>
+
+        <div id="garment-grid" class="garment-grid"></div>
+
+        <section class="physics-panel">
+          <div class="panel-title">
+            <h3>Fit &amp; Crinkle Physics</h3>
+            <button id="btn-reset-physics" class="text-btn" type="button">Reset</button>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Garment Fit</span>
+              <span id="val-size">1.00×</span>
+            </div>
+            <input id="slider-size" type="range" min="0.82" max="1.25" step="0.01" value="1.0" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Torso Length</span>
+              <span id="val-length">1.00×</span>
+            </div>
+            <input id="slider-length" type="range" min="0.82" max="1.25" step="0.01" value="1.0" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Crinkle Depth</span>
+              <span id="val-crinkle">1.00×</span>
+            </div>
+            <input id="slider-crinkle" type="range" min="0.0" max="1.8" step="0.05" value="1.0" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Ambient Sway / Breeze</span>
+              <span id="val-wind">0.12</span>
+            </div>
+            <input id="slider-wind" type="range" min="0.0" max="0.8" step="0.02" value="0.12" />
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

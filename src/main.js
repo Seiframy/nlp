@@ -1,0 +1,649 @@
+import './styles.css';
+import { GARMENT_CATALOG, GARMENT_CATEGORIES } from './clothes/garmentCatalog.js';
+import { createGarmentFromPrompt } from './clothes/garmentStylist.js';
+import { createCustomGarmentEntry, getGarmentTextures } from './clothes/garmentTextures.js';
+import { ClothSimulation, GRID_COLS, GRID_ROWS } from './physics/clothSimulation.js';
+import { ClothRenderer } from './render/clothRenderer.js';
+import { DemoActor } from './vision/demoActor.js';
+import { KinectFittingController } from './vision/kinectControls.js';
+import { PoseTracker } from './vision/poseTracker.js';
+
+const DEFAULT_OPTIONS = {
+  sizeScale: 1.0,
+  lengthScale: 1.0,
+  crinkleIntensity: 1.0,
+  windStrength: 0.12,
+};
+
+class VirtualTryOnApp {
+  constructor() {
+    this.dom = {
+      statusText: document.getElementById('status-text'),
+      viewportFrame: document.getElementById('viewport-frame'),
+      video: document.getElementById('webcam-video'),
+      demoCanvas: document.getElementById('demo-canvas'),
+      clothCanvas: document.getElementById('cloth-canvas'),
+      kinectCanvas: document.getElementById('kinect-canvas'),
+      trackingBadge: document.getElementById('tracking-badge'),
+      trackingLabel: document.getElementById('tracking-label'),
+      cameraPrompt: document.getElementById('camera-prompt'),
+      promptTitle: document.getElementById('prompt-title'),
+      promptDesc: document.getElementById('prompt-desc'),
+      btnModeCamera: document.getElementById('btn-mode-camera'),
+      btnModeDemo: document.getElementById('btn-mode-demo'),
+      selectCamera: document.getElementById('select-camera'),
+      btnRetryCamera: document.getElementById('btn-retry-camera'),
+      btnLaunchDemo: document.getElementById('btn-launch-demo'),
+      inputVideoFile: document.getElementById('input-video-file'),
+      inputCustomGarment: document.getElementById('input-custom-garment'),
+      btnFitting: document.getElementById('btn-fitting'),
+      btnMirror: document.getElementById('btn-mirror'),
+      btnSkeleton: document.getElementById('btn-skeleton'),
+      btnWireframe: document.getElementById('btn-wireframe'),
+      btnSnapshot: document.getElementById('btn-snapshot'),
+      categoryTabs: document.getElementById('category-tabs'),
+      garmentGrid: document.getElementById('garment-grid'),
+      stylistForm: document.getElementById('stylist-form'),
+      stylistInput: document.getElementById('stylist-input'),
+      stylistMessages: document.getElementById('stylist-messages'),
+      sliderSize: document.getElementById('slider-size'),
+      sliderLength: document.getElementById('slider-length'),
+      sliderCrinkle: document.getElementById('slider-crinkle'),
+      sliderWind: document.getElementById('slider-wind'),
+      valSize: document.getElementById('val-size'),
+      valLength: document.getElementById('val-length'),
+      valCrinkle: document.getElementById('val-crinkle'),
+      valWind: document.getElementById('val-wind'),
+      btnResetPhysics: document.getElementById('btn-reset-physics'),
+    };
+
+    this.garments = [...GARMENT_CATALOG];
+    this.activeCategory = 'all';
+    this.activeGarment = this.garments[0];
+    this.userOptions = { ...DEFAULT_OPTIONS };
+
+    this.mode = 'camera'; // 'camera' | 'video' | 'demo'
+    this.fittingMode = false;
+    this.mirrored = true;
+    this.showSkeleton = false;
+    this.showWireframe = false;
+
+    this.mediaStream = null;
+    this.selectedDeviceId = null;
+    this.objectVideoUrl = null;
+    this.lastFrameTime = performance.now();
+    this.fpsSamples = [];
+    this.lastLandmarks = null;
+    this.lostTrackingFrames = 0;
+
+    this.sim = new ClothSimulation();
+    this.renderer = new ClothRenderer(this.dom.clothCanvas, this.sim);
+    this.poseTracker = new PoseTracker();
+    this.demoActor = new DemoActor(1280, 720);
+    this.kinect = new KinectFittingController(this.dom.kinectCanvas, {
+      getOptions: () => this.userOptions,
+      onAdjustOptions: (patch) => this._applyOptionPatch(patch),
+      onResetOptions: () => this._resetOptions(),
+      onStepGarment: (delta) => this._stepGarment(delta),
+    });
+  }
+
+  async start() {
+    this._bindEvents();
+    this._renderCategories();
+    this._renderGallery();
+    this._selectGarment(this.activeGarment, true);
+    this._handleResize();
+
+    window.addEventListener('resize', () => this._handleResize());
+
+    // Start pose model initialization and camera acquisition in parallel
+    const trackerPromise = this.poseTracker
+      .init((msg) => this._setStatus(msg))
+      .catch((err) => {
+        console.error('Pose tracker failed to initialize:', err);
+        this._setStatus('Pose model error — Demo Actor available');
+      });
+
+    await this._startCamera();
+    await trackerPromise;
+
+    this._animate();
+  }
+
+  _setStatus(msg) {
+    this.dom.statusText.textContent = msg;
+  }
+
+  _handleResize() {
+    const rect = this.dom.viewportFrame.getBoundingClientRect();
+    const w = Math.max(Math.round(rect.width), 320);
+    const h = Math.max(Math.round(rect.height), 240);
+    this.renderer.setSize(w, h);
+    this.kinect.resize(w, h);
+  }
+
+  _bindEvents() {
+    this.dom.btnModeCamera.addEventListener('click', () => this._startCamera(this.selectedDeviceId));
+    this.dom.btnRetryCamera.addEventListener('click', () => this._startCamera(this.selectedDeviceId));
+    this.dom.selectCamera.addEventListener('change', (e) => {
+      this.selectedDeviceId = e.target.value || null;
+      this._startCamera(this.selectedDeviceId);
+    });
+    this.dom.btnModeDemo.addEventListener('click', () => this._startDemoMode());
+    this.dom.btnLaunchDemo.addEventListener('click', () => this._startDemoMode());
+
+    this.dom.inputVideoFile.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) this._startVideoFile(file);
+      e.target.value = '';
+    });
+
+    this.dom.inputCustomGarment.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const custom = await createCustomGarmentEntry(file, GRID_COLS, GRID_ROWS);
+        this.garments.unshift(custom);
+        this.activeCategory = 'all';
+        this._renderCategories();
+        this._renderGallery();
+        this._selectGarment(custom, false);
+      } catch (err) {
+        console.error('Failed to load custom garment:', err);
+      }
+      e.target.value = '';
+    });
+
+    this.dom.btnFitting.addEventListener('click', () => {
+      this.fittingMode = !this.fittingMode;
+      this.dom.btnFitting.classList.toggle('active', this.fittingMode);
+      this.kinect.setEnabled(this.fittingMode);
+      if (this.fittingMode) {
+        const rect = this.dom.viewportFrame.getBoundingClientRect();
+        this.kinect.resize(Math.max(Math.round(rect.width), 320), Math.max(Math.round(rect.height), 240));
+      }
+    });
+
+    this.dom.kinectCanvas.addEventListener('click', (e) => {
+      this.kinect.handlePointerClick(e.clientX, e.clientY);
+    });
+
+    this.dom.btnMirror.addEventListener('click', () => {
+      this.mirrored = !this.mirrored;
+      this.dom.btnMirror.classList.toggle('active', this.mirrored);
+      this.dom.video.classList.toggle('mirrored', this.mirrored);
+      this.dom.demoCanvas.classList.toggle('mirrored', this.mirrored);
+      this.sim.initialized = false;
+    });
+
+    this.dom.btnSkeleton.addEventListener('click', () => {
+      this.showSkeleton = !this.showSkeleton;
+      this.dom.btnSkeleton.classList.toggle('active', this.showSkeleton);
+      this.renderer.setSkeletonVisible(this.showSkeleton);
+    });
+
+    this.dom.btnWireframe.addEventListener('click', () => {
+      this.showWireframe = !this.showWireframe;
+      this.dom.btnWireframe.classList.toggle('active', this.showWireframe);
+      this.renderer.setWireframeVisible(this.showWireframe);
+    });
+
+    this.dom.btnSnapshot.addEventListener('click', () => this._captureSnapshot());
+    this.dom.stylistForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this._sendStylistMessage(this.dom.stylistInput.value);
+    });
+    document.querySelectorAll('.suggestion-chip').forEach((button) => {
+      button.addEventListener('click', () => this._sendStylistMessage(button.dataset.prompt));
+    });
+
+    const bindSlider = (el, key, valEl, fmt) => {
+      el.addEventListener('input', () => {
+        const v = parseFloat(el.value);
+        this.userOptions[key] = v;
+        valEl.textContent = fmt(v);
+      });
+    };
+
+    bindSlider(this.dom.sliderSize, 'sizeScale', this.dom.valSize, (v) => `${v.toFixed(2)}×`);
+    bindSlider(this.dom.sliderLength, 'lengthScale', this.dom.valLength, (v) => `${v.toFixed(2)}×`);
+    bindSlider(this.dom.sliderCrinkle, 'crinkleIntensity', this.dom.valCrinkle, (v) => `${v.toFixed(2)}×`);
+    bindSlider(this.dom.sliderWind, 'windStrength', this.dom.valWind, (v) => v.toFixed(2));
+
+    this.dom.btnResetPhysics.addEventListener('click', () => this._resetOptions());
+  }
+
+  _syncOptionSliders() {
+    this.dom.sliderSize.value = this.userOptions.sizeScale;
+    this.dom.sliderLength.value = this.userOptions.lengthScale;
+    this.dom.sliderCrinkle.value = this.userOptions.crinkleIntensity;
+    this.dom.sliderWind.value = this.userOptions.windStrength;
+    this.dom.valSize.textContent = `${this.userOptions.sizeScale.toFixed(2)}×`;
+    this.dom.valLength.textContent = `${this.userOptions.lengthScale.toFixed(2)}×`;
+    this.dom.valCrinkle.textContent = `${this.userOptions.crinkleIntensity.toFixed(2)}×`;
+    this.dom.valWind.textContent = this.userOptions.windStrength.toFixed(2);
+  }
+
+  _applyOptionPatch(patch) {
+    Object.assign(this.userOptions, patch);
+    this._syncOptionSliders();
+  }
+
+  _resetOptions() {
+    this.userOptions = { ...DEFAULT_OPTIONS };
+    this._syncOptionSliders();
+    this.sim.initialized = false;
+  }
+
+  _stepGarment(delta) {
+    if (!this.garments.length) return;
+    const idx = this.garments.findIndex((g) => g.id === this.activeGarment.id);
+    const nextIdx = (idx + delta + this.garments.length) % this.garments.length;
+    this._selectGarment(this.garments[nextIdx], false);
+  }
+
+  _stopMediaStream() {
+    if (this.mediaStream) {
+      for (const track of this.mediaStream.getTracks()) track.stop();
+      this.mediaStream = null;
+    }
+    if (this.objectVideoUrl) {
+      URL.revokeObjectURL(this.objectVideoUrl);
+      this.objectVideoUrl = null;
+    }
+  }
+
+  async _refreshCameraList(activeDeviceId = null) {
+    if (!navigator.mediaDevices?.enumerateDevices) return [];
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const cameras = devices.filter((d) => d.kind === 'videoinput');
+
+    this.dom.selectCamera.innerHTML = '';
+    cameras.forEach((cam, idx) => {
+      const opt = document.createElement('option');
+      opt.value = cam.deviceId;
+      opt.textContent = cam.label || `Camera ${idx + 1}`;
+      if (activeDeviceId && cam.deviceId === activeDeviceId) opt.selected = true;
+      this.dom.selectCamera.appendChild(opt);
+    });
+    this.dom.selectCamera.classList.toggle('hidden', cameras.length === 0);
+    return cameras;
+  }
+
+  _pickLaptopCamera(cameras) {
+    if (!cameras.length) return null;
+    const isVirtual = (label = '') => /virtual|obs|snap|iriun|droidcam|epoccam|ndi/i.test(label);
+    const isBuiltIn = (label = '') => /integrated|internal|built-in|laptop|webcam|hd camera|facetime|front/i.test(label);
+    return (
+      cameras.find((c) => isBuiltIn(c.label) && !isVirtual(c.label)) ||
+      cameras.find((c) => !isVirtual(c.label)) ||
+      cameras[0]
+    );
+  }
+
+  async _startCamera(preferredDeviceId = null) {
+    this._stopMediaStream();
+    this.mode = 'camera';
+    this.dom.btnModeCamera.classList.add('active');
+    this.dom.btnModeDemo.classList.remove('active');
+    this.dom.demoCanvas.classList.add('hidden');
+    this.dom.video.classList.remove('hidden');
+    this.dom.cameraPrompt.classList.add('hidden');
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this._showCameraPrompt(
+        'Camera Unavailable',
+        'This browser environment cannot access a webcam directly. Launch the Studio Demo Actor to test live tracking and cloth crinkling.'
+      );
+      return;
+    }
+
+    const openStream = (deviceId) =>
+      navigator.mediaDevices.getUserMedia({
+        video: deviceId
+          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+        audio: false,
+      });
+
+    try {
+      this._setStatus('Requesting laptop camera access…');
+      let stream = await openStream(preferredDeviceId);
+      let track = stream.getVideoTracks()[0];
+      let activeId = track?.getSettings?.().deviceId || preferredDeviceId;
+
+      const cameras = await this._refreshCameraList(activeId);
+      // If no explicit device was requested and default picked a virtual cam, switch to the built-in laptop camera
+      if (!preferredDeviceId && cameras.length > 1) {
+        const preferred = this._pickLaptopCamera(cameras);
+        if (preferred && preferred.deviceId !== activeId) {
+          stream.getTracks().forEach((t) => t.stop());
+          stream = await openStream(preferred.deviceId);
+          track = stream.getVideoTracks()[0];
+          activeId = preferred.deviceId;
+          await this._refreshCameraList(activeId);
+        }
+      }
+
+      this.selectedDeviceId = activeId || null;
+      this.mediaStream = stream;
+      this.dom.video.srcObject = stream;
+      this.dom.video.loop = false;
+      await this.dom.video.play();
+      this.poseTracker.reset();
+      this.sim.initialized = false;
+      const camLabel = track?.label ? ` (${track.label})` : '';
+      this._setStatus(`Live camera active${camLabel} · Step back so chest & shoulders are visible`);
+    } catch (err) {
+      console.warn('Camera error:', err);
+      this._showCameraPrompt(
+        'No Camera Detected or Permission Denied',
+        'Enable webcam permission and click Retry, or switch to the Studio Demo Actor to preview cloth tracking and crinkling right away.'
+      );
+    }
+  }
+
+  _showCameraPrompt(title, desc) {
+    this.dom.promptTitle.textContent = title;
+    this.dom.promptDesc.textContent = desc;
+    this.dom.cameraPrompt.classList.remove('hidden');
+    this._setStatus('Waiting for camera or demo mode');
+  }
+
+  _startDemoMode() {
+    this._stopMediaStream();
+    this.mode = 'demo';
+    this.dom.btnModeDemo.classList.add('active');
+    this.dom.btnModeCamera.classList.remove('active');
+    this.dom.cameraPrompt.classList.add('hidden');
+    this.dom.video.classList.add('hidden');
+    this.dom.demoCanvas.classList.remove('hidden');
+    this.sim.initialized = false;
+    this._setStatus('Studio Demo Actor active · Try selecting different fabrics');
+  }
+
+  async _startVideoFile(file) {
+    this._stopMediaStream();
+    this.mode = 'video';
+    this.dom.btnModeCamera.classList.remove('active');
+    this.dom.btnModeDemo.classList.remove('active');
+    this.dom.cameraPrompt.classList.add('hidden');
+    this.dom.demoCanvas.classList.add('hidden');
+    this.dom.video.classList.remove('hidden');
+
+    this.mirrored = false;
+    this.dom.btnMirror.classList.remove('active');
+    this.dom.video.classList.remove('mirrored');
+    this.dom.demoCanvas.classList.remove('mirrored');
+
+    this.objectVideoUrl = URL.createObjectURL(file);
+    this.dom.video.srcObject = null;
+    this.dom.video.src = this.objectVideoUrl;
+    this.dom.video.loop = true;
+    await this.dom.video.play();
+    this.poseTracker.reset();
+    this.sim.initialized = false;
+    this._setStatus(`Tracking video: ${file.name}`);
+  }
+
+  _renderCategories() {
+    this.dom.categoryTabs.innerHTML = '';
+    for (const cat of GARMENT_CATEGORIES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cat-tab${cat.id === this.activeCategory ? ' active' : ''}`;
+      btn.textContent = cat.label;
+      btn.addEventListener('click', () => {
+        this.activeCategory = cat.id;
+        this._renderCategories();
+        this._renderGallery();
+      });
+      this.dom.categoryTabs.appendChild(btn);
+    }
+  }
+
+  _renderGallery() {
+    this.dom.garmentGrid.innerHTML = '';
+    const filtered =
+      this.activeCategory === 'all'
+        ? this.garments
+        : this.garments.filter((g) => g.category === this.activeCategory);
+
+    for (const garment of filtered) {
+      const textures = getGarmentTextures(garment, GRID_COLS, GRID_ROWS);
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `garment-card${garment.id === this.activeGarment.id ? ' active' : ''}`;
+      card.innerHTML = `
+        <div class="thumb-wrap">
+          <img src="${textures.thumbnailUrl}" alt="${garment.name}" loading="lazy" />
+        </div>
+        <div class="card-meta">
+          <span class="card-tag">${garment.tag}</span>
+          <span class="swatches">
+            ${(garment.swatch || [])
+              .map((c) => `<span class="swatch-dot" style="background:${c}"></span>`)
+              .join('')}
+          </span>
+        </div>
+        <div class="card-title">${garment.name}</div>
+        <div class="card-sub">${garment.subtitle}</div>
+      `;
+      card.addEventListener('click', () => this._selectGarment(garment, false));
+      this.dom.garmentGrid.appendChild(card);
+    }
+  }
+
+  _selectGarment(garment, snap = false) {
+    this.activeGarment = garment;
+    const textures = getGarmentTextures(garment, GRID_COLS, GRID_ROWS);
+    this.sim.setSideEdges(textures.sideEdges);
+    this.renderer.applyGarment(garment, textures);
+    if (snap) {
+      this.sim.initialized = false;
+    }
+    this._renderGallery();
+  }
+
+  async _sendStylistMessage(description) {
+    const prompt = description.trim();
+    if (!prompt) return;
+
+    this._appendStylistMessage(prompt, 'user');
+    this.dom.stylistInput.value = '';
+    let result;
+    try {
+      result = await createGarmentFromPrompt(prompt, this.garments);
+    } catch (error) {
+      console.error('Garment prompt parsing failed:', error);
+      this._appendStylistMessage('I could not load the local language parser. Please try again.', 'assistant');
+      return;
+    }
+    if (result.garment) {
+      this.garments.unshift(result.garment);
+      this.activeCategory = 'all';
+      this._renderCategories();
+      this._selectGarment(result.garment, false);
+    }
+    this._appendStylistMessage(result.reply, 'assistant');
+  }
+
+  _appendStylistMessage(message, role) {
+    const bubble = document.createElement('div');
+    bubble.className = `chat-message ${role}`;
+    bubble.textContent = message;
+    this.dom.stylistMessages.appendChild(bubble);
+    this.dom.stylistMessages.scrollTop = this.dom.stylistMessages.scrollHeight;
+  }
+
+  /**
+   * Computes cover-fit aspect ratio matching how CSS object-fit: cover displays the source media.
+   */
+  _getMediaAspect() {
+    const rect = this.dom.viewportFrame.getBoundingClientRect();
+    return rect.width / Math.max(rect.height, 1);
+  }
+
+  /**
+   * Maps normalized [0..1] media coordinates into viewport-cropped [0..1] coordinates
+   * when CSS object-fit: cover crops the video/demo frame to fill the stage.
+   */
+  _mapCoverLandmarks(landmarks, srcW, srcH) {
+    if (!landmarks || !srcW || !srcH) return landmarks;
+    const rect = this.dom.viewportFrame.getBoundingClientRect();
+    const viewW = Math.max(rect.width, 1);
+    const viewH = Math.max(rect.height, 1);
+
+    const srcAspect = srcW / srcH;
+    const viewAspect = viewW / viewH;
+
+    if (Math.abs(srcAspect - viewAspect) < 0.01) return landmarks;
+
+    let scaleX = 1;
+    let scaleY = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (srcAspect > viewAspect) {
+      // Source is wider -> horizontally cropped
+      scaleX = srcAspect / viewAspect;
+      offsetX = (1 - scaleX) * 0.5;
+    } else {
+      // Source is taller -> vertically cropped
+      scaleY = viewAspect / srcAspect;
+      offsetY = (1 - scaleY) * 0.5;
+    }
+
+    return landmarks.map((lm) => ({
+      ...lm,
+      x: lm.x * scaleX + offsetX,
+      y: lm.y * scaleY + offsetY,
+    }));
+  }
+
+  _animate() {
+    requestAnimationFrame(() => this._animate());
+
+    const now = performance.now();
+    const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+    this.lastFrameTime = now;
+
+    // FPS measurement
+    if (dt > 0) {
+      this.fpsSamples.push(1 / dt);
+      if (this.fpsSamples.length > 30) this.fpsSamples.shift();
+    }
+
+    let rawLandmarks = null;
+    let srcW = 1280;
+    let srcH = 720;
+
+    if (this.mode === 'demo') {
+      rawLandmarks = this.demoActor.update(dt);
+      // Blit demo actor canvas to visible canvas
+      const dCanvas = this.dom.demoCanvas;
+      if (dCanvas.width !== this.demoActor.canvas.width || dCanvas.height !== this.demoActor.canvas.height) {
+        dCanvas.width = this.demoActor.canvas.width;
+        dCanvas.height = this.demoActor.canvas.height;
+      }
+      dCanvas.getContext('2d').drawImage(this.demoActor.canvas, 0, 0);
+      srcW = dCanvas.width;
+      srcH = dCanvas.height;
+    } else {
+      const video = this.dom.video;
+      if (video.readyState >= 2 && video.videoWidth > 0) {
+        srcW = video.videoWidth;
+        srcH = video.videoHeight;
+        rawLandmarks = this.poseTracker.detect(video, now);
+      }
+    }
+
+    if (rawLandmarks) {
+      this.lastLandmarks = this._mapCoverLandmarks(rawLandmarks, srcW, srcH);
+      this.lostTrackingFrames = 0;
+    } else {
+      this.lostTrackingFrames++;
+    }
+
+    const activeLandmarks = this.lostTrackingFrames < 18 ? this.lastLandmarks : null;
+    const viewAspect = this._getMediaAspect();
+
+    if (activeLandmarks) {
+      this.renderer.setClothVisible(true);
+      const rig = this.sim.step(activeLandmarks, this.activeGarment, {
+        dt,
+        aspect: viewAspect,
+        mirrored: this.mirrored,
+        userOptions: this.userOptions,
+      });
+      this.renderer.updateSkeleton(activeLandmarks, this.mirrored, rig || null);
+      this.dom.trackingBadge.classList.add('locked');
+      const avgFps = Math.round(
+        this.fpsSamples.reduce((a, b) => a + b, 0) / Math.max(this.fpsSamples.length, 1)
+      );
+      this.dom.trackingLabel.textContent = `Body Locked · ${avgFps || 60} FPS`;
+    } else {
+      this.renderer.setClothVisible(false);
+      this.dom.trackingBadge.classList.remove('locked');
+      this.dom.trackingLabel.textContent =
+        this.mode === 'camera' ? 'Step into frame to try on' : 'Loading pose…';
+    }
+
+    this.kinect.update(activeLandmarks, {
+      dt,
+      mirrored: this.mirrored,
+      userOptions: this.userOptions,
+      garmentName: this.activeGarment.name,
+    });
+
+    this.renderer.render();
+  }
+
+  _captureSnapshot() {
+    const out = document.createElement('canvas');
+    const w = this.dom.clothCanvas.width || 1280;
+    const h = this.dom.clothCanvas.height || 720;
+    out.width = w;
+    out.height = h;
+    const ctx = out.getContext('2d');
+
+    const source = this.mode === 'demo' ? this.dom.demoCanvas : this.dom.video;
+    const sw = source.videoWidth || source.width || w;
+    const sh = source.videoHeight || source.height || h;
+
+    // Cover-crop draw matching the viewport
+    const srcAspect = sw / sh;
+    const dstAspect = w / h;
+    let sx = 0,
+      sy = 0,
+      cropW = sw,
+      cropH = sh;
+    if (srcAspect > dstAspect) {
+      cropW = sh * dstAspect;
+      sx = (sw - cropW) * 0.5;
+    } else {
+      cropH = sw / dstAspect;
+      sy = (sh - cropH) * 0.5;
+    }
+
+    ctx.save();
+    if (this.mirrored) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(source, sx, sy, cropW, cropH, 0, 0, w, h);
+    ctx.restore();
+
+    // Composite WebGL cloth layer
+    ctx.drawImage(this.dom.clothCanvas, 0, 0, w, h);
+
+    const link = document.createElement('a');
+    link.download = `atelier-tryon-${this.activeGarment.id}.png`;
+    link.href = out.toDataURL('image/png');
+    link.click();
+  }
+}
+
+const app = new VirtualTryOnApp();
+app.start();

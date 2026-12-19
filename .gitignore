@@ -1,0 +1,9 @@
+node_modules/
+dist/
+graphify-out/
+.vite/
+.env
+.env.*
+!.env.example
+*.log
+target/

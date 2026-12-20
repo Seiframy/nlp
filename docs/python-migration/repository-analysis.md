@@ -58,3 +58,7 @@ Keep existing JS markup, CSS, state and render pipeline. Replace the async styli
 ## Skills
 
 Read Graphify, find-skills and my-coding-style. The provided installed skills and Python libraries are sufficient for this source analysis; no new skill was installed. Additional search is only warranted if a specific gap arises. No application code was edited, no other coursework was scanned, and no implementation was begun.
+
+## Python branch refresh
+
+After implementation, the existing local Graphify executable indexed 31 selected JavaScript, Rust and Python source files, including backend and evaluation code. The resulting graph contains 352 nodes, 736 edges and 13 communities. One integration test file produced no modeled symbols. The graph is available locally in `graphify-out/graph.json` and `graphify-out/graph.html`. The same code-only extraction and clustering commands described above were used, with no external semantic backend. Runtime HTTP communication is documented separately in the architecture diagram.

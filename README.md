@@ -94,10 +94,20 @@ The catalog is represented with word unigrams, bigrams and TF-IDF, based on the 
 - [Frontend integration](docs/python-migration/frontend-integration.md)
 - [Evaluation method and benchmark](docs/python-migration/evaluation-report.md)
 - [Measured benchmark results](evaluation/results.json)
+- [Educational notebook](notebooks/stylist_nlp.ipynb)
+- [Academic review](docs/python-migration/academic-review.md)
 
-### Migration checkpoint
+Open the notebook in VS Code and select the project's `.venv` Python kernel. It was executed from a fresh kernel, with all 35 code cells passing. To reproduce execution from the project root, run:
 
-The backend, frontend adapter, development and held-out prompt sets, and initial measured evaluation are included in this commit. The 96-prompt synthetic benchmark recorded 87.5% template accuracy for both Python TF-IDF and BoW, compared with 81.25% for Python rules and 64.58% for the original JavaScript stylist. Live integration verification, final Graphify refresh, educational notebook, and academic review remain pending.
+```powershell
+.venv\Scripts\python.exe -c "import nbformat; from nbclient import NotebookClient; nb=nbformat.read('notebooks/stylist_nlp.ipynb',as_version=4); NotebookClient(nb,timeout=120,kernel_name='python3').execute(); nbformat.write(nb,'notebooks/stylist_nlp.ipynb')"
+```
+
+The local code-only Graphify index is in `graphify-out/graph.html`. It includes the Python and browser/Rust code (352 nodes, 736 edges and 13 communities). Its generation and limitations are recorded in the [repository analysis](docs/python-migration/repository-analysis.md).
+
+The 96-prompt synthetic benchmark recorded 87.5% template accuracy for both Python TF-IDF and BoW, compared with 81.25% for Python rules and 64.58% for the original JavaScript stylist. Descriptive-only selection was correct on 6 of 16 prompts for both rankers. These results reflect a small synthetic test set, and real shopper prompts may perform differently.
+
+Run the evaluation from the project root using `.venv\Scripts\python.exe -m evaluation.evaluate`. The evaluation recreates the historical JavaScript baseline from Git and can install its pinned dependency in an isolated temporary folder.
 
 ## Prototype 3 - guided 3D fitting scan (`rust-hologram`)
 

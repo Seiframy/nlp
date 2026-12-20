@@ -35,4 +35,4 @@ $env:STYLIST_ORIGIN = "http://localhost:4173"
 npm.cmd run test:integration
 ```
 
-The lead and testing engineer will execute the service-dependent checks after the Python service is ready. The checks above do not establish live service or real-camera behavior.
+The live integration test passed with Uvicorn on port 8000 and Vite on port 5173. The original prompt regressions, eight silhouettes and concurrent unique generated IDs passed. Physical camera and projector operation still require an on-site demonstration.

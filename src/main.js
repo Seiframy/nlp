@@ -420,19 +420,23 @@ class VirtualTryOnApp {
       card.className = `garment-card${garment.id === this.activeGarment.id ? ' active' : ''}`;
       card.innerHTML = `
         <div class="thumb-wrap">
-          <img src="${textures.thumbnailUrl}" alt="${garment.name}" loading="lazy" />
+          <img src="${textures.thumbnailUrl}" alt="" loading="lazy" />
         </div>
         <div class="card-meta">
-          <span class="card-tag">${garment.tag}</span>
+          <span class="card-tag"></span>
           <span class="swatches">
             ${(garment.swatch || [])
               .map((c) => `<span class="swatch-dot" style="background:${c}"></span>`)
               .join('')}
           </span>
         </div>
-        <div class="card-title">${garment.name}</div>
-        <div class="card-sub">${garment.subtitle}</div>
+        <div class="card-title"></div>
+        <div class="card-sub"></div>
       `;
+      card.querySelector('img').alt = garment.name;
+      card.querySelector('.card-tag').textContent = garment.tag;
+      card.querySelector('.card-title').textContent = garment.name;
+      card.querySelector('.card-sub').textContent = garment.subtitle;
       card.addEventListener('click', () => this._selectGarment(garment, false));
       this.dom.garmentGrid.appendChild(card);
     }
@@ -457,10 +461,10 @@ class VirtualTryOnApp {
     this.dom.stylistInput.value = '';
     let result;
     try {
-      result = await createGarmentFromPrompt(prompt, this.garments);
+      result = await createGarmentFromPrompt(prompt);
     } catch (error) {
       console.error('Garment prompt parsing failed:', error);
-      this._appendStylistMessage('I could not load the local language parser. Please try again.', 'assistant');
+      this._appendStylistMessage('I could not reach the Python stylist service. Check that the server is running and try again.', 'assistant');
       return;
     }
     if (result.garment) {

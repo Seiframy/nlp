@@ -1,0 +1,1059 @@
+[
+  {
+    "id": "test-001",
+    "split": "test",
+    "group": "tee",
+    "prompt": "Please make the tee terracotta and linen",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#b84f39",
+      "materialType": "cotton"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-002",
+    "split": "test",
+    "group": "tee",
+    "prompt": "A T SHIRT with cyan checks",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#26b9c4",
+      "pattern": "checks"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-003",
+    "split": "test",
+    "group": "tee",
+    "prompt": "Try an oversized crop tee in blush",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#e8a9b5"
+    },
+    "fit_modifiers": [
+      "oversized",
+      "cropped"
+    ]
+  },
+  {
+    "id": "test-004",
+    "split": "test",
+    "group": "tee",
+    "prompt": "A tee in #360BFA with dotted print",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#360bfa",
+      "pattern": "dots"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-005",
+    "split": "test",
+    "group": "tee",
+    "prompt": "Make a brown tee with gold pinstripes",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#79543b",
+      "pattern": "stripes",
+      "patternColor": "#d2a443"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-006",
+    "split": "test",
+    "group": "tee",
+    "prompt": "A top in dark green and lavender checks",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#285943",
+      "pattern": "checks",
+      "patternColor": "#a99bd1"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-007",
+    "split": "test",
+    "group": "hoodie",
+    "prompt": "A sweatshirt made of wool, color camel",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#c49b6c",
+      "materialType": "wool"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-008",
+    "split": "test",
+    "group": "hoodie",
+    "prompt": "Make this hoodie longline and relaxed",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {},
+    "fit_modifiers": [
+      "longline",
+      "oversized"
+    ]
+  },
+  {
+    "id": "test-009",
+    "split": "test",
+    "group": "hoodie",
+    "prompt": "I'd like an olive green hoodie with ivory dots",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#77733c",
+      "pattern": "dots",
+      "patternColor": "#eee8d8"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-010",
+    "split": "test",
+    "group": "hoodie",
+    "prompt": "A sweatshirt in hot pink, cropped",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#d9468f"
+    },
+    "fit_modifiers": [
+      "cropped"
+    ]
+  },
+  {
+    "id": "test-011",
+    "split": "test",
+    "group": "hoodie",
+    "prompt": "Hoodie in #2a6aff",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#2a6aff"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-012",
+    "split": "test",
+    "group": "hoodie",
+    "prompt": "Lavender hoodies, plain",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#a99bd1",
+      "pattern": null
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-013",
+    "split": "test",
+    "group": "denim",
+    "prompt": "Can I try a jean jacket in charcoal?",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#343944",
+      "materialType": "denim"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-014",
+    "split": "test",
+    "group": "denim",
+    "prompt": "Oversize jacket in orange, with plaid",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#e77b36",
+      "pattern": "checks"
+    },
+    "fit_modifiers": [
+      "oversized"
+    ]
+  },
+  {
+    "id": "test-015",
+    "split": "test",
+    "group": "denim",
+    "prompt": "A jacket with #0aaf15 as its color",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#0aaf15"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-016",
+    "split": "test",
+    "group": "denim",
+    "prompt": "A cotton jacket, longline",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "materialType": "cotton"
+    },
+    "fit_modifiers": [
+      "longline"
+    ]
+  },
+  {
+    "id": "test-017",
+    "split": "test",
+    "group": "denim",
+    "prompt": "Try a denim jacket with cyan dots",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#26b9c4",
+      "materialType": "denim",
+      "pattern": "dots"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-018",
+    "split": "test",
+    "group": "denim",
+    "prompt": "A jean jacket in fuchsia with black stripes",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#d9468f",
+      "pattern": "stripes",
+      "patternColor": "#20232a"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-019",
+    "split": "test",
+    "group": "blouse",
+    "prompt": "A brown button down made of linen",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "palette.base": "#79543b",
+      "materialType": "cotton"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-020",
+    "split": "test",
+    "group": "blouse",
+    "prompt": "Blouse in teal with terracotta checks",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "palette.base": "#238b8b",
+      "pattern": "checks",
+      "patternColor": "#b84f39"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-021",
+    "split": "test",
+    "group": "blouse",
+    "prompt": "Make it a cropped and relaxed shirt",
+    "expected_template": "silk-blouse",
+    "expected_fields": {},
+    "fit_modifiers": [
+      "cropped",
+      "oversized"
+    ]
+  },
+  {
+    "id": "test-022",
+    "split": "test",
+    "group": "blouse",
+    "prompt": "A chiffon blouse in #002134",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "materialType": "chiffon",
+      "palette.base": "#002134"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-023",
+    "split": "test",
+    "group": "blouse",
+    "prompt": "Ivory blouse with fuchsia pinstripes",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "palette.base": "#eee8d8",
+      "pattern": "stripes",
+      "patternColor": "#d9468f"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-024",
+    "split": "test",
+    "group": "blouse",
+    "prompt": "A longline satin button-down",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "materialType": "silk"
+    },
+    "fit_modifiers": [
+      "longline"
+    ]
+  },
+  {
+    "id": "test-025",
+    "split": "test",
+    "group": "bomber",
+    "prompt": "A bomber made with ripstop, in teal",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "materialType": "ripstop",
+      "palette.base": "#238b8b"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-026",
+    "split": "test",
+    "group": "bomber",
+    "prompt": "I want a grey varsity jacket with gold dots",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "palette.base": "#858a93",
+      "pattern": "dots",
+      "patternColor": "#d2a443"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-027",
+    "split": "test",
+    "group": "bomber",
+    "prompt": "Cropped bomber, dark green",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "palette.base": "#285943"
+    },
+    "fit_modifiers": [
+      "cropped"
+    ]
+  },
+  {
+    "id": "test-028",
+    "split": "test",
+    "group": "bomber",
+    "prompt": "An oversized bomber in #E1A4D8",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "palette.base": "#e1a4d8"
+    },
+    "fit_modifiers": [
+      "oversized"
+    ]
+  },
+  {
+    "id": "test-029",
+    "split": "test",
+    "group": "bomber",
+    "prompt": "A bomber in cotton with pinstripes",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "materialType": "cotton",
+      "pattern": "stripes"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-030",
+    "split": "test",
+    "group": "bomber",
+    "prompt": "Varsity jacket with ivory and brown plaid",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "palette.base": "#eee8d8",
+      "pattern": "checks",
+      "patternColor": "#79543b"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-031",
+    "split": "test",
+    "group": "dress",
+    "prompt": "A linen gown with a lavender base",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "materialType": "cotton",
+      "palette.base": "#a99bd1"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-032",
+    "split": "test",
+    "group": "dress",
+    "prompt": "A gold dress with charcoal checks",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#d2a443",
+      "pattern": "checks",
+      "patternColor": "#343944"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-033",
+    "split": "test",
+    "group": "dress",
+    "prompt": "Can I see a cropped dress in mint?",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#8acdb0"
+    },
+    "fit_modifiers": [
+      "cropped"
+    ]
+  },
+  {
+    "id": "test-034",
+    "split": "test",
+    "group": "dress",
+    "prompt": "A longline dress in #203A61",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#203a61"
+    },
+    "fit_modifiers": [
+      "longline"
+    ]
+  },
+  {
+    "id": "test-035",
+    "split": "test",
+    "group": "dress",
+    "prompt": "A chiffon gown with fuchsia dots",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "materialType": "chiffon",
+      "palette.base": "#d9468f",
+      "pattern": "dots"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-036",
+    "split": "test",
+    "group": "dress",
+    "prompt": "A dress with a cream base and olive green stripes",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#eee8d8",
+      "pattern": "stripes",
+      "patternColor": "#77733c"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-037",
+    "split": "test",
+    "group": "blazer",
+    "prompt": "Try a trench coat with a maroon base",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "palette.base": "#782f40"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-038",
+    "split": "test",
+    "group": "blazer",
+    "prompt": "A blazer in cyan and black tartan",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "palette.base": "#26b9c4",
+      "pattern": "checks",
+      "patternColor": "#20232a"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-039",
+    "split": "test",
+    "group": "blazer",
+    "prompt": "A cropped and baggy tailored coat",
+    "expected_template": "tailored-trench",
+    "expected_fields": {},
+    "fit_modifiers": [
+      "cropped",
+      "oversized"
+    ]
+  },
+  {
+    "id": "test-040",
+    "split": "test",
+    "group": "blazer",
+    "prompt": "A cotton blazer in #889966",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "materialType": "cotton",
+      "palette.base": "#889966"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-041",
+    "split": "test",
+    "group": "blazer",
+    "prompt": "Blazer in fleece with cream stripes",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "materialType": "fleece",
+      "palette.base": "#eee8d8",
+      "pattern": "stripes"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-042",
+    "split": "test",
+    "group": "blazer",
+    "prompt": "A longline trench coat with blush polka-dot print",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "palette.base": "#e8a9b5",
+      "pattern": "dots"
+    },
+    "fit_modifiers": [
+      "longline"
+    ]
+  },
+  {
+    "id": "test-043",
+    "split": "test",
+    "group": "vest",
+    "prompt": "Please use linen for the gilet",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "materialType": "cotton"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-044",
+    "split": "test",
+    "group": "vest",
+    "prompt": "An oversized and longline vest in burgundy",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#782f40"
+    },
+    "fit_modifiers": [
+      "oversized",
+      "longline"
+    ]
+  },
+  {
+    "id": "test-045",
+    "split": "test",
+    "group": "vest",
+    "prompt": "A vest with a purple base and ivory stripes",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#8055a5",
+      "pattern": "stripes",
+      "patternColor": "#eee8d8"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-046",
+    "split": "test",
+    "group": "vest",
+    "prompt": "A gilet in charcoal with orange checks",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#343944",
+      "pattern": "checks",
+      "patternColor": "#e77b36"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-047",
+    "split": "test",
+    "group": "vest",
+    "prompt": "A satin vest with #DDEEFF as the main color",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "materialType": "silk",
+      "palette.base": "#ddeeff"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-048",
+    "split": "test",
+    "group": "vest",
+    "prompt": "Cropped wool vest with dotted pattern",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "materialType": "wool",
+      "pattern": "dots"
+    },
+    "fit_modifiers": [
+      "cropped"
+    ]
+  },
+  {
+    "id": "test-049",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A casual crewneck with sleeves ending above the elbow",
+    "expected_template": "cyber-tee",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-050",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "Round neckline and half sleeves, for warm weather",
+    "expected_template": "cyber-tee",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-051",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A kangaroo pouch and an attached hood",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-052",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "An over-the-head garment with a hood attached",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-053",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "Western-style outerwear with metal buttons and chest flaps",
+    "expected_template": "indigo-denim",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-054",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "Rigid jean outer layer with button closure",
+    "expected_template": "indigo-denim",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-055",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A feminine collared button-front garment",
+    "expected_template": "silk-blouse",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-056",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A fluid, draped button-front piece for the office",
+    "expected_template": "silk-blouse",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-057",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A letterman style outer layer with elastic waistband",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-058",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A flight-inspired zip-up with elastic waist",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-059",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A single garment reaching from shoulders to calves",
+    "expected_template": "floral-dress",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-060",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "An evening-length one-piece with a full flowing hem",
+    "expected_template": "floral-dress",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-061",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "Suit-style outerwear with a structured lapel",
+    "expected_template": "tailored-trench",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-062",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A belted outer coat with a wide collar and lapel",
+    "expected_template": "tailored-trench",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-063",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "A sleeveless utility garment for carrying gear",
+    "expected_template": "techwear-vest",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-064",
+    "split": "test",
+    "group": "retrieval",
+    "prompt": "An outer layer with open armholes and cargo pockets",
+    "expected_template": "techwear-vest",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-065",
+    "split": "test",
+    "group": "fallback",
+    "prompt": "Satin in burgundy please",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "materialType": "silk",
+      "palette.base": "#782f40"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-066",
+    "split": "test",
+    "group": "fallback",
+    "prompt": "A bit of wool in lavender",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "materialType": "wool",
+      "palette.base": "#a99bd1"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-067",
+    "split": "test",
+    "group": "negation",
+    "prompt": "No blouse. I prefer a gilet in mint",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#8acdb0"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-068",
+    "split": "test",
+    "group": "negation",
+    "prompt": "Blazer in wool, without checks",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "materialType": "wool",
+      "pattern": null
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-069",
+    "split": "test",
+    "group": "negation",
+    "prompt": "Not silk, use cotton for the shirt",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "materialType": "cotton"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-070",
+    "split": "test",
+    "group": "negation",
+    "prompt": "No oversized fit for the tee",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "fit.shoulderScale": 1.24
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-071",
+    "split": "test",
+    "group": "negation",
+    "prompt": "A hoodie, no red, make it charcoal",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#343944"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-072",
+    "split": "test",
+    "group": "negation",
+    "prompt": "A gown without stripes, in purple",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#8055a5",
+      "pattern": null
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-073",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "Cotton leggings",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-074",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "A pair of denim shorts",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-075",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "A wool cardigan with buttons",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-076",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "Leather sandals",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-077",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "A silk necktie",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-078",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "A fleece beanie",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-079",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "A black belt",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-080",
+    "split": "test",
+    "group": "unsupported",
+    "prompt": "Make silk socks and a blouse",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-081",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "What is the weather tomorrow?",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-082",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "Something festive for me",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-083",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "Can you make it larger?",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-084",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "#446688 please",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-085",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "A casual piece",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-086",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "A zigzag zorbulator",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-087",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "No tee and no vest",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-088",
+    "split": "test",
+    "group": "unknown",
+    "prompt": "Do I look good?",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-089",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "I need a blazer plus a gown",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-090",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "A cropped longline vest",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-091",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "A shirt in wool or chiffon",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-092",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "A tee with #256ZBA",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-093",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "Blouse in mint or olive",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-094",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "Dotted and striped bomber",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-095",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "Both a gilet and a jean jacket",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "test-096",
+    "split": "test",
+    "group": "ambiguous",
+    "prompt": "A hoodie with red, cream and black stripes",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  }
+]

@@ -1,0 +1,8 @@
+-r requirements.txt
+pytest>=9,<10
+httpx>=0.28,<1
+ipykernel>=7,<8
+nbclient>=0.10,<1
+nbformat>=5.10,<6
+pandas>=3,<4
+matplotlib>=3.10,<4

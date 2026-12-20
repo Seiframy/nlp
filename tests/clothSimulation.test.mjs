@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { initRustPhysics, buildRustAvatar } from '../src/physics/rustPhysics.js';
 import { fitBodyUnderGarment } from '../src/avatar/garmentClearance.js';
 import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
-import { createGarmentFromPrompt } from '../src/clothes/garmentStylist.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
 import { KinectFittingController } from '../src/vision/kinectControls.js';
 import { OneEuroFilter, PoseLandmarkSmoother } from '../src/vision/oneEuroFilter.js';
@@ -213,32 +212,7 @@ function makeSyntheticLandmarks(t = 0) {
   assert.equal(stepped, 1);
 }
 
-// 5. Prompt-based garment generation
-{
-  const hoodie = await createGarmentFromPrompt('A cherry red oversized hoodie', GARMENT_CATALOG);
-  assert.equal(hoodie.garment.silhouette, 'hoodie');
-  assert.equal(hoodie.garment.palette.base, '#c94343');
-  assert.ok(hoodie.garment.fit.shoulderScale > GARMENT_CATALOG.find((item) => item.id === 'charcoal-hoodie').fit.shoulderScale);
-
-  const blouse = await createGarmentFromPrompt('An ivory cropped silk blouse', GARMENT_CATALOG);
-  assert.notEqual(blouse.garment.id, 'silk-blouse');
-  assert.equal(blouse.garment.materialType, 'silk');
-  assert.ok(blouse.garment.fit.torsoLength < GARMENT_CATALOG.find((item) => item.id === 'silk-blouse').fit.torsoLength);
-
-  const stripedShirt = await createGarmentFromPrompt('A navy cotton shirt with thin stripes', GARMENT_CATALOG);
-  assert.equal(stripedShirt.garment.silhouette, 'blouse');
-  assert.equal(stripedShirt.garment.pattern, 'stripes');
-  assert.equal(stripedShirt.garment.palette.base, '#23395b');
-
-  const dottedTee = await createGarmentFromPrompt('A white tee with navy polka dots', GARMENT_CATALOG);
-  assert.equal(dottedTee.garment.pattern, 'dots');
-  assert.equal(dottedTee.garment.patternColor, '#23395b');
-
-  assert.equal((await createGarmentFromPrompt('black pants', GARMENT_CATALOG)).garment, null);
-  assert.equal((await createGarmentFromPrompt('something nice', GARMENT_CATALOG)).garment, null);
-}
-
-// 6. Four-view avatar reconstruction uses actual geometry and separate photo colors.
+// 5. Four-view avatar reconstruction uses actual geometry and separate photo colors.
 {
   const landmarks = makeSyntheticLandmarks(0);
   landmarks[0] = { x: 0.5, y: 0.16, z: 0, visibility: 0.99 };

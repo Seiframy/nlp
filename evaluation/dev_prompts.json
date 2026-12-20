@@ -1,0 +1,804 @@
+[
+  {
+    "id": "dev-001",
+    "split": "dev",
+    "group": "tee",
+    "prompt": "red cotton t-shirt",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#c94343",
+      "materialType": "cotton"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-002",
+    "split": "dev",
+    "group": "tee",
+    "prompt": "cropped white tee",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#f2f1ec"
+    },
+    "fit_modifiers": [
+      "cropped"
+    ]
+  },
+  {
+    "id": "dev-003",
+    "split": "dev",
+    "group": "tee",
+    "prompt": "purple oversized top",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#8055a5"
+    },
+    "fit_modifiers": [
+      "oversized"
+    ]
+  },
+  {
+    "id": "dev-004",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "crew neck in beige",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#c9b895"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-005",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "short sleeve in orange",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#e77b36"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-006",
+    "split": "dev",
+    "group": "hoodie",
+    "prompt": "blue fleece hoodie",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#426fa8",
+      "materialType": "fleece"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-007",
+    "split": "dev",
+    "group": "hoodie",
+    "prompt": "yellow baggy sweatshirt",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#e5c441"
+    },
+    "fit_modifiers": [
+      "oversized"
+    ]
+  },
+  {
+    "id": "dev-008",
+    "split": "dev",
+    "group": "hoodie",
+    "prompt": "a navy hoodie with white stripes",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#23395b",
+      "pattern": "stripes",
+      "patternColor": "#f2f1ec"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-009",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "a hooded pullover in teal",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#238b8b"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-010",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "green hood drawstring",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#3e8b57"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-011",
+    "split": "dev",
+    "group": "denim",
+    "prompt": "black jean jacket",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#20232a",
+      "materialType": "denim"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-012",
+    "split": "dev",
+    "group": "denim",
+    "prompt": "a red jacket in wool",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#c94343",
+      "materialType": "wool"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-013",
+    "split": "dev",
+    "group": "denim",
+    "prompt": "cropped denim jacket",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "materialType": "denim"
+    },
+    "fit_modifiers": [
+      "cropped"
+    ]
+  },
+  {
+    "id": "dev-014",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "trucker jacket in mint",
+    "expected_template": "indigo-denim",
+    "expected_fields": {
+      "palette.base": "#8acdb0"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-015",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "collared jacket with chest pockets",
+    "expected_template": "indigo-denim",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-016",
+    "split": "dev",
+    "group": "blouse",
+    "prompt": "satin blouse in ivory",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "palette.base": "#eee8d8",
+      "materialType": "silk"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-017",
+    "split": "dev",
+    "group": "blouse",
+    "prompt": "a button-down in sky blue",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "palette.base": "#78b9e8"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-018",
+    "split": "dev",
+    "group": "blouse",
+    "prompt": "chiffon shirt with polka dots",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "materialType": "chiffon",
+      "pattern": "dots"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-019",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "soft drape flowing top",
+    "expected_template": "silk-blouse",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-020",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "collared shirt in lavender",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "palette.base": "#a99bd1"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-021",
+    "split": "dev",
+    "group": "bomber",
+    "prompt": "burgundy varsity jacket",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "palette.base": "#782f40"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-022",
+    "split": "dev",
+    "group": "bomber",
+    "prompt": "a bomber with tartan",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "pattern": "checks"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-023",
+    "split": "dev",
+    "group": "bomber",
+    "prompt": "longline light blue bomber jacket",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {
+      "palette.base": "#78b9e8"
+    },
+    "fit_modifiers": [
+      "longline"
+    ]
+  },
+  {
+    "id": "dev-024",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "ribbed cuffs and zip front",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-025",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "flight jacket with ribbed hem",
+    "expected_template": "varsity-bomber",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-026",
+    "split": "dev",
+    "group": "dress",
+    "prompt": "a silk dress in emerald",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#16845b",
+      "materialType": "silk"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-027",
+    "split": "dev",
+    "group": "dress",
+    "prompt": "longline maroon gown",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#782f40"
+    },
+    "fit_modifiers": [
+      "longline"
+    ]
+  },
+  {
+    "id": "dev-028",
+    "split": "dev",
+    "group": "dress",
+    "prompt": "a pink dress with blue dots",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#d9799c",
+      "pattern": "dots",
+      "patternColor": "#426fa8"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-029",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "a line one piece in gold",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "palette.base": "#d2a443"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-030",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "midi with flared hem",
+    "expected_template": "floral-dress",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-031",
+    "split": "dev",
+    "group": "blazer",
+    "prompt": "wool blazer in charcoal",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "palette.base": "#343944",
+      "materialType": "wool"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-032",
+    "split": "dev",
+    "group": "blazer",
+    "prompt": "a beige trench coat",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "palette.base": "#c9b895"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-033",
+    "split": "dev",
+    "group": "blazer",
+    "prompt": "tailored coat in camel with checks",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "palette.base": "#c49b6c",
+      "pattern": "checks"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-034",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "double breasted notch lapel",
+    "expected_template": "tailored-trench",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-035",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "a formal coat with lapels",
+    "expected_template": "tailored-trench",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-036",
+    "split": "dev",
+    "group": "vest",
+    "prompt": "a ripstop vest in olive",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#77733c",
+      "materialType": "ripstop"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-037",
+    "split": "dev",
+    "group": "vest",
+    "prompt": "cropped gilet in hot pink",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#d9468f"
+    },
+    "fit_modifiers": [
+      "cropped"
+    ]
+  },
+  {
+    "id": "dev-038",
+    "split": "dev",
+    "group": "vest",
+    "prompt": "vest in #193A7C",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#193a7c"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-039",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "sleeveless outerwear with utility pockets",
+    "expected_template": "techwear-vest",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-040",
+    "split": "dev",
+    "group": "retrieval",
+    "prompt": "utility layer with buckles",
+    "expected_template": "techwear-vest",
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-041",
+    "split": "dev",
+    "group": "fallback",
+    "prompt": "silk please",
+    "expected_template": "silk-blouse",
+    "expected_fields": {
+      "materialType": "silk"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-042",
+    "split": "dev",
+    "group": "fallback",
+    "prompt": "cotton in mint green",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "materialType": "cotton",
+      "palette.base": "#8acdb0"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-043",
+    "split": "dev",
+    "group": "fallback",
+    "prompt": "fleece",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "materialType": "fleece"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-044",
+    "split": "dev",
+    "group": "negation",
+    "prompt": "not red but blue hoodie",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#426fa8"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-045",
+    "split": "dev",
+    "group": "negation",
+    "prompt": "tee without stripes",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "pattern": null
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-046",
+    "split": "dev",
+    "group": "negation",
+    "prompt": "no jacket, a navy vest",
+    "expected_template": "techwear-vest",
+    "expected_fields": {
+      "palette.base": "#23395b"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-047",
+    "split": "dev",
+    "group": "negation",
+    "prompt": "a red dress without dots",
+    "expected_template": "floral-dress",
+    "expected_fields": {
+      "pattern": null,
+      "palette.base": "#c94343"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-048",
+    "split": "dev",
+    "group": "negation",
+    "prompt": "not oversized, a green hoodie",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#3e8b57"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-049",
+    "split": "dev",
+    "group": "attribute",
+    "prompt": "white tee with navy blue polka dots",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "palette.base": "#f2f1ec",
+      "pattern": "dots",
+      "patternColor": "#23395b"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-050",
+    "split": "dev",
+    "group": "attribute",
+    "prompt": "forest green hoodie with sky blue stripes",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#285943",
+      "pattern": "stripes",
+      "patternColor": "#78b9e8"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-051",
+    "split": "dev",
+    "group": "attribute",
+    "prompt": "a blazer with #123456 checks",
+    "expected_template": "tailored-trench",
+    "expected_fields": {
+      "palette.base": "#123456",
+      "pattern": "checks"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-052",
+    "split": "dev",
+    "group": "attribute",
+    "prompt": "oversized longline blouse",
+    "expected_template": "silk-blouse",
+    "expected_fields": {},
+    "fit_modifiers": [
+      "oversized",
+      "longline"
+    ]
+  },
+  {
+    "id": "dev-053",
+    "split": "dev",
+    "group": "attribute",
+    "prompt": "GREY HOODIE",
+    "expected_template": "charcoal-hoodie",
+    "expected_fields": {
+      "palette.base": "#858a93"
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-054",
+    "split": "dev",
+    "group": "attribute",
+    "prompt": "cotton tee with solid pattern",
+    "expected_template": "cyber-tee",
+    "expected_fields": {
+      "materialType": "cotton",
+      "pattern": null
+    },
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-055",
+    "split": "dev",
+    "group": "unsupported",
+    "prompt": "black pants",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-056",
+    "split": "dev",
+    "group": "unsupported",
+    "prompt": "yellow shoes",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-057",
+    "split": "dev",
+    "group": "unsupported",
+    "prompt": "a skirt in silk",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-058",
+    "split": "dev",
+    "group": "unsupported",
+    "prompt": "make me a hat",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-059",
+    "split": "dev",
+    "group": "unsupported",
+    "prompt": "red trousers and a jacket",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-060",
+    "split": "dev",
+    "group": "unsupported",
+    "prompt": "blue jumpsuit",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-061",
+    "split": "dev",
+    "group": "unknown",
+    "prompt": "hello there",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-062",
+    "split": "dev",
+    "group": "unknown",
+    "prompt": "something nice",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-063",
+    "split": "dev",
+    "group": "unknown",
+    "prompt": "a blue thing",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-064",
+    "split": "dev",
+    "group": "unknown",
+    "prompt": "long sleeve",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-065",
+    "split": "dev",
+    "group": "unknown",
+    "prompt": "fashion",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-066",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "hoodie or tee",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-067",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "vest and blouse",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-068",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "red or blue hoodie",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-069",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "cropped longline hoodie",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-070",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "silk and cotton tee",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-071",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "striped checked dress",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-072",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "a tee with #12EF",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-073",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "red blue yellow shirt",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-074",
+    "split": "dev",
+    "group": "unknown",
+    "prompt": "not a hoodie",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  },
+  {
+    "id": "dev-075",
+    "split": "dev",
+    "group": "ambiguous",
+    "prompt": "a short sleeve with notch lapels",
+    "expected_template": null,
+    "expected_fields": {},
+    "fit_modifiers": []
+  }
+]

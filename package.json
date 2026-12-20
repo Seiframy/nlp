@@ -12,14 +12,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "pretest": "npm run build:rust",
-    "test": "node tests/clothSimulation.test.mjs"
+    "test": "node tests/clothSimulation.test.mjs && node tests/garmentStylist.test.mjs",
+    "test:integration": "node tests/garmentStylist.integration.test.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.3.0",
-    "compromise": "^14.21.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

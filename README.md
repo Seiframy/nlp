@@ -1,37 +1,103 @@
-# Atelier AR Try-On — Rust experiment
+# Atelier AR Try-On — Python NLP version
 
-A webcam-based virtual fitting room using MediaPipe, Three.js and a Rust cloth engine compiled to WebAssembly.
+A webcam-based virtual fitting room with a natural-language clothing stylist. Python interprets the requested garment and its attributes using NLTK, scikit-learn and traditional NLP. The JavaScript frontend uses MediaPipe, Three.js and a Rust cloth engine compiled to WebAssembly for live fitting and 3D scans.
 
 ## Run locally
 
-Install Node.js and the [Rust toolchain](https://rust-lang.org/install/). On Windows, open a new terminal after installation so Cargo and Rustup are available.
+Install Python 3.14, Node.js 22 and the [Rust toolchain](https://rust-lang.org/install/). On Windows, open a new terminal after installation so Cargo and Rustup are available.
+
+Clone and select the Python branch if needed.
 
 ```powershell
+git clone -b python-version https://github.com/Seiframy/nlp.git
+cd nlp
+```
+
+Install the dependencies once from the project directory.
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 rustup target add wasm32-unknown-unknown
 npm.cmd ci
+```
+
+For the exact Windows/Python 3.14.3 environment used for evaluation and the notebook, use `-r requirements-lock.txt` in place of `-r requirements-dev.txt`. For just the application, `requirements.txt` is sufficient.
+
+Start the Python backend in one terminal.
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Start the frontend in a second terminal.
+
+```powershell
 npm.cmd run dev
 ```
 
-Open the localhost address printed by Vite. Allow access to the webcam, or choose Demo mode to try the application without a camera.
+Open the localhost address printed by Vite (normally `http://localhost:5173`). Allow access to the webcam, or choose Demo mode to try the application without a camera. The Python API is available at `http://127.0.0.1:8000/docs`. Both Vite development and preview send `/api/stylist` requests to port 8000.
+
+Enter a request such as `white tee with navy blue polka dots`, `blue oversized hoodie` or `hooded pullover in teal`. The last example uses lexical garment retrieval. The form creates an item in the existing gallery, ready for the fitting experience. The model runs locally. No model weights or NLTK corpus downloads are required.
 
 The development, test and production-build commands compile the Rust module automatically. For the projector demo, connect the laptop using HDMI and open the application in a fullscreen browser.
 
 ## Test and build
 
 ```powershell
+.venv\Scripts\python.exe -m pytest backend
 npm.cmd test
 npm.cmd run build
 npm.cmd run preview
 ```
+
+With the backend and development frontend running, use a third terminal for the live integration tests.
+
+```powershell
+npm.cmd run test:integration
+```
+
+After `npm.cmd run build`, restart the Python backend using the same Uvicorn command. It also serves the production frontend at `http://127.0.0.1:8000/`, allowing the demo to run as a single local server.
 
 ## Architecture
 
 - `rust/src/pose.rs` extracts the 3D body rig from MediaPipe landmarks.
 - `rust/src/lib.rs` computes garment fitting targets, spring rest lengths, Verlet integration, constraints, collision, normals and fabric crinkles.
 - `src/physics/rustPhysics.js` loads WebAssembly and transfers typed arrays between the browser and Rust.
-- `src/vision`, `src/render` and `src/clothes` handle camera input, browser rendering, garment textures, gestures and text-based garment selection.
+- `src/vision`, `src/render` and `src/clothes` handle camera input, browser rendering, garment textures and gestures. The stylist form sends a text prompt to the Python API.
+- `src/clothes/garmentCatalog.json` defines the eight shared garment templates.
+- `backend/` tokenizes prompts, extracts attributes, ranks garments and returns a JSON garment and reply through FastAPI.
 
-The `main` branch contains the original JavaScript implementation. The `rust-experiment` branch contains this hybrid browser/Rust implementation.
+```mermaid
+flowchart LR
+  A[Stylist prompt] --> B[Python FastAPI]
+  B --> C[NLTK tokens and attribute parsing]
+  D[Shared garment catalog] --> E[Unigram and bigram TF-IDF]
+  C --> E
+  E --> F[Cosine ranking and garment generation]
+  F --> G[JavaScript gallery]
+  H[Camera or demo] --> I[MediaPipe tracking]
+  G --> J[Three.js and Rust WASM fitting]
+  I --> J
+  J --> K[3D scan and projection]
+```
+
+The `main` branch contains the original JavaScript implementation. `rust-experiment` contains browser/Rust fitting and `rust-hologram` adds the guided 3D scan. `python-version` builds on `rust-hologram` with Python NLP.
+
+## NLP coursework and evaluation
+
+The catalog is represented with word unigrams, bigrams and TF-IDF, based on the vectorization topics in `hw5.ipynb`. Cosine similarity and domain-specific phrase rules extend those representations to garment selection and exact customization. The rules-only and count-based approaches provide evaluation baselines. Transformers are unnecessary for the eight-template vocabulary and were not used.
+
+- [Repository analysis](docs/python-migration/repository-analysis.md)
+- [Verified curriculum inventory](docs/python-migration/curriculum-inventory.md)
+- [Approved architecture and curriculum traceability](docs/python-migration/proposed-architecture.md)
+- [Frontend integration](docs/python-migration/frontend-integration.md)
+- [Evaluation method and benchmark](docs/python-migration/evaluation-report.md)
+- [Measured benchmark results](evaluation/results.json)
+
+### Migration checkpoint
+
+The backend, frontend adapter, development and held-out prompt sets, and initial measured evaluation are included in this commit. The 96-prompt synthetic benchmark recorded 87.5% template accuracy for both Python TF-IDF and BoW, compared with 81.25% for Python rules and 64.58% for the original JavaScript stylist. Live integration verification, final Graphify refresh, educational notebook, and academic review remain pending.
 
 ## Prototype 3 - guided 3D fitting scan (`rust-hologram`)
 

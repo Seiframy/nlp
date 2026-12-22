@@ -136,6 +136,11 @@
             <input id="stylist-input" type="text" maxlength="180" placeholder="e.g. forest green relaxed hoodie" autocomplete="off" />
             <button class="stylist-send" type="submit" aria-label="Generate and wear garment">↑</button>
           </form>
+          <div class="stylist-voice">
+            <button id="stylist-mic" class="stylist-mic" type="button" data-state="ready" aria-describedby="mic-status">Hold to record</button>
+            <span id="mic-status" class="muted" role="status">Ready to record.</span>
+            <audio id="mic-playback" controls hidden></audio>
+          </div>
         </section>
 
         <div id="category-tabs" class="category-tabs" role="tablist"></div>

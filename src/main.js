@@ -7,6 +7,7 @@ import { ClothRenderer } from './render/clothRenderer.js';
 import { DemoActor } from './vision/demoActor.js';
 import { KinectFittingController } from './vision/kinectControls.js';
 import { PoseTracker } from './vision/poseTracker.js';
+import { bindMicrophone } from './vision/microphone.js';
 import { initRustPhysics } from './physics/rustPhysics.js';
 import { AvatarScan } from './avatar/avatarScan.js';
 
@@ -93,6 +94,7 @@ class VirtualTryOnApp {
 
   async start() {
     this._bindEvents();
+    bindMicrophone();
     this._renderCategories();
     this._renderGallery();
     this._selectGarment(this.activeGarment, true);

@@ -13,6 +13,9 @@ export class PoseTracker {
     this.delegate = 'GPU';
     this.ready = false;
     this.scanMask = null;
+    this.scanMode = false;
+    this.lastVideoTime = null;
+    this.lastPose = null;
   }
 
   async init(onStatus) {
@@ -51,12 +54,21 @@ export class PoseTracker {
   async setScanMode(enabled) {
     if (!this.ready) return;
     await this.landmarker.setOptions({ outputSegmentationMasks: enabled });
+    this.scanMode = enabled;
+    this.lastVideoTime = null;
     this.scanMask = null;
   }
 
   detect(videoElement, nowMs, captureMask = false) {
     if (!this.ready || !this.landmarker) return null;
     if (!videoElement || videoElement.readyState < 2) return null;
+
+    // Avoid rerunning inference while the video timestamp is unchanged.
+    const videoTime = videoElement.currentTime;
+    const canReuse = !this.scanMode && !captureMask && Number.isFinite(videoTime);
+    if (canReuse && videoTime === this.lastVideoTime) return this.lastPose;
+    this.lastVideoTime = canReuse ? videoTime : null;
+    this.lastPose = null;
 
     // MediaPipe requires strictly increasing timestamps for VIDEO mode
     const ts = Math.max(Math.floor(nowMs), this.lastTimestampMs + 1);
@@ -70,7 +82,8 @@ export class PoseTracker {
       if (captureMask && mask) {
         this.scanMask = { width: mask.width, height: mask.height, data: mask.getAsFloat32Array().slice() };
       }
-      return this.smoother.smooth(result.landmarks[0], ts / 1000);
+      this.lastPose = this.smoother.smooth(result.landmarks[0], ts / 1000);
+      return this.lastPose;
     } finally {
       result?.close();
     }
@@ -78,6 +91,8 @@ export class PoseTracker {
 
   reset() {
     this.smoother.reset();
+    this.lastVideoTime = null;
+    this.lastPose = null;
   }
 
   dispose() {

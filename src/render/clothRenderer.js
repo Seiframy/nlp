@@ -326,8 +326,6 @@ export class ClothRenderer {
     this.posAttr.needsUpdate = true;
     this.normalAttr.needsUpdate = true;
     this.crinkleAttr.needsUpdate = true;
-    this.panelGeometry.computeBoundingSphere();
-    this.sideGeometry.computeBoundingSphere();
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -336,6 +334,7 @@ export class ClothRenderer {
     group.name = 'Saved virtual garment';
     for (const source of [this.clothMesh, this.sideMesh]) {
       const geometry = source.geometry.clone();
+      geometry.computeBoundingSphere();
       const material = source.material.clone();
       if (material.map) material.map = material.map.clone();
       if (material.bumpMap) material.bumpMap = material.bumpMap.clone();

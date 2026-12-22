@@ -76,6 +76,8 @@ class VirtualTryOnApp {
     this.objectVideoUrl = null;
     this.lastFrameTime = performance.now();
     this.fpsSamples = [];
+    this.lastTrackingUpdate = 0;
+    this.viewAspect = 16 / 9;
     this.lastLandmarks = null;
     this.lostTrackingFrames = 0;
 
@@ -100,7 +102,8 @@ class VirtualTryOnApp {
     this._selectGarment(this.activeGarment, true);
     this._handleResize();
 
-    window.addEventListener('resize', () => this._handleResize());
+    this.resizeObserver = new ResizeObserver(() => this._handleResize());
+    this.resizeObserver.observe(this.dom.viewportFrame);
 
     // Start pose model initialization and camera acquisition in parallel
     const trackerPromise = this.poseTracker
@@ -122,6 +125,7 @@ class VirtualTryOnApp {
 
   _handleResize() {
     const rect = this.dom.viewportFrame.getBoundingClientRect();
+    this.viewAspect = Math.max(rect.width, 1) / Math.max(rect.height, 1);
     const w = Math.max(Math.round(rect.width), 320);
     const h = Math.max(Math.round(rect.height), 240);
     this.renderer.setSize(w, h);
@@ -339,7 +343,7 @@ class VirtualTryOnApp {
       this.poseTracker.reset();
       this.sim.initialized = false;
       const camLabel = track?.label ? ` (${track.label})` : '';
-      this._setStatus(`Live camera active${camLabel} · Step back so chest & shoulders are visible`);
+      this._setStatus(`Live camera active${camLabel} · Keep shoulders in view`);
     } catch (err) {
       console.warn('Camera error:', err);
       this._showCameraPrompt(
@@ -365,7 +369,7 @@ class VirtualTryOnApp {
     this.dom.video.classList.add('hidden');
     this.dom.demoCanvas.classList.remove('hidden');
     this.sim.initialized = false;
-    this._setStatus('Studio Demo Actor active · Try selecting different fabrics');
+    this._setStatus('Demo active');
   }
 
   async _startVideoFile(file) {
@@ -419,6 +423,9 @@ class VirtualTryOnApp {
       const textures = getGarmentTextures(garment, GRID_COLS, GRID_ROWS);
       const card = document.createElement('button');
       card.type = 'button';
+      card.dataset.garmentId = garment.id;
+      card.title = garment.subtitle;
+      card.setAttribute('aria-pressed', String(garment.id === this.activeGarment.id));
       card.className = `garment-card${garment.id === this.activeGarment.id ? ' active' : ''}`;
       card.innerHTML = `
         <div class="thumb-wrap">
@@ -452,7 +459,11 @@ class VirtualTryOnApp {
     if (snap) {
       this.sim.initialized = false;
     }
-    this._renderGallery();
+    for (const card of this.dom.garmentGrid.children) {
+      const active = card.dataset.garmentId === garment.id;
+      card.classList.toggle('active', active);
+      card.setAttribute('aria-pressed', String(active));
+    }
   }
 
   async _sendStylistMessage(description) {
@@ -473,6 +484,7 @@ class VirtualTryOnApp {
       this.garments.unshift(result.garment);
       this.activeCategory = 'all';
       this._renderCategories();
+      this._renderGallery();
       this._selectGarment(result.garment, false);
     }
     this._appendStylistMessage(result.reply, 'assistant');
@@ -490,8 +502,7 @@ class VirtualTryOnApp {
    * Computes cover-fit aspect ratio matching how CSS object-fit: cover displays the source media.
    */
   _getMediaAspect() {
-    const rect = this.dom.viewportFrame.getBoundingClientRect();
-    return rect.width / Math.max(rect.height, 1);
+    return this.viewAspect;
   }
 
   /**
@@ -500,12 +511,8 @@ class VirtualTryOnApp {
    */
   _mapCoverLandmarks(landmarks, srcW, srcH) {
     if (!landmarks || !srcW || !srcH) return landmarks;
-    const rect = this.dom.viewportFrame.getBoundingClientRect();
-    const viewW = Math.max(rect.width, 1);
-    const viewH = Math.max(rect.height, 1);
-
     const srcAspect = srcW / srcH;
-    const viewAspect = viewW / viewH;
+    const viewAspect = this.viewAspect;
 
     if (Math.abs(srcAspect - viewAspect) < 0.01) return landmarks;
 
@@ -540,12 +547,13 @@ class VirtualTryOnApp {
     }
 
     const now = performance.now();
-    const dt = Math.min((now - this.lastFrameTime) / 1000, 0.05);
+    const elapsed = (now - this.lastFrameTime) / 1000;
+    const dt = Math.min(elapsed, 0.05);
     this.lastFrameTime = now;
 
     // FPS measurement
-    if (dt > 0) {
-      this.fpsSamples.push(1 / dt);
+    if (elapsed > 0) {
+      this.fpsSamples.push(elapsed);
       if (this.fpsSamples.length > 30) this.fpsSamples.shift();
     }
 
@@ -593,16 +601,20 @@ class VirtualTryOnApp {
         userOptions: this.userOptions,
       });
       this.renderer.updateSkeleton(activeLandmarks, this.mirrored, rig || null);
-      this.dom.trackingBadge.classList.add('locked');
-      const avgFps = Math.round(
-        this.fpsSamples.reduce((a, b) => a + b, 0) / Math.max(this.fpsSamples.length, 1)
-      );
-      this.dom.trackingLabel.textContent = `Body Locked · ${avgFps || 60} FPS`;
     } else {
       this.renderer.setClothVisible(false);
-      this.dom.trackingBadge.classList.remove('locked');
-      this.dom.trackingLabel.textContent =
-        this.mode === 'camera' ? 'Step into frame to try on' : 'Loading pose…';
+    }
+
+    const locked = Boolean(activeLandmarks);
+    if (locked !== this.trackingLocked || now - this.lastTrackingUpdate >= 250) {
+      this.trackingLocked = locked;
+      this.lastTrackingUpdate = now;
+      this.dom.trackingBadge.classList.toggle('locked', locked);
+      const total = this.fpsSamples.reduce((sum, sample) => sum + sample, 0);
+      const avgFps = total ? Math.round(this.fpsSamples.length / total) : 0;
+      this.dom.trackingLabel.textContent = locked
+        ? `Tracking · ${avgFps} FPS`
+        : this.mode === 'camera' ? 'Step into frame' : 'Loading pose…';
     }
 
     this.kinect.update(activeLandmarks, {

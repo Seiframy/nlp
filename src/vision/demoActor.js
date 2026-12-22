@@ -237,13 +237,5 @@ export class DemoActor {
     ctx.ellipse(hx, hy - 18, 42, 34, 0, Math.PI, Math.PI * 2);
     ctx.fill();
 
-    // Subtle "STUDIO DEMO MODE" watermark pill
-    ctx.fillStyle = 'rgba(255,255,255,0.07)';
-    ctx.beginPath();
-    ctx.roundRect(24, 24, 210, 34, 17);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.font = '600 12px Inter, system-ui, sans-serif';
-    ctx.fillText('● VIRTUAL STUDIO ACTOR', 42, 45);
   }
 }

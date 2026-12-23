@@ -12,3 +12,4 @@ public/wasm/cloth_physics.wasm
 __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
+/models/

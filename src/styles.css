@@ -571,6 +571,19 @@ body {
   font-size: 10px;
 }
 
+.mic-transcript {
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-elev);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 #mic-playback {
   width: 100%;
   height: 34px;
@@ -897,6 +910,11 @@ body {
 .stylist-mic { min-height: 39px; background: var(--panel-elev); border-color: var(--accent); color: var(--accent); border-radius: 6px; font-weight: 600; font-size: 12px; }
 .stylist-mic[data-state="recording"] { color: var(--record-text); }
 #mic-status { font-size: 11px; }
+.mic-shortcut {
+  color: var(--muted);
+  font: 11px 'Inter', sans-serif;
+  white-space: nowrap;
+}
 .stylist-suggestions { gap: 7px; flex-wrap: wrap; }
 .suggestion-chip { font-size: 11px; padding: 5px 8px; color: var(--muted); border-radius: 5px; background: transparent; }
 .sidebar-header h2 { font-size: 19px; letter-spacing: -.03em; }

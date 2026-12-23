@@ -1,0 +1,19 @@
+# Optional local speech recognition dependencies (Python 3.14.3, Windows x64).
+-r requirements.txt
+faster-whisper==1.2.1
+av==18.1.1
+ctranslate2==4.9.4
+onnxruntime==1.32.0
+tokenizers==0.23.3
+huggingface-hub==2.8.0
+# Resolved speech-only transitive dependencies used in the isolated benchmark.
+PyYAML==6.0.5
+filelock==4.7.0
+flatbuffers==26.12.11
+fsspec==2026.9.0
+hf-xet==1.8.2
+httpcore2==2.18.1
+httpx2==2.18.1
+protobuf==7.37.1
+truststore==0.10.5
+

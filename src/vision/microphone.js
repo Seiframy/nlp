@@ -2,12 +2,17 @@ export function bindMicrophone() {
   const button = document.getElementById('stylist-mic');
   const status = document.getElementById('mic-status');
   const audio = document.getElementById('mic-playback');
+  const transcript = document.getElementById('mic-transcript');
   let session = null;
   let audioUrl = null;
+  let preparation = null;
 
   function setState(state, message) {
     button.dataset.state = state;
-    button.textContent = state === 'recording' ? 'Release to stop' : 'Hold to record';
+    const shortcut = session?.mode === 'shortcut';
+    button.textContent = state === 'recording'
+      ? (shortcut ? 'Recording' : 'Release to stop')
+      : 'Hold to record';
     status.textContent = message;
   }
 
@@ -15,6 +20,8 @@ export function bindMicrophone() {
     audio.pause();
     audio.removeAttribute('src');
     audio.hidden = true;
+    transcript.textContent = '';
+    transcript.hidden = true;
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     audioUrl = null;
   }
@@ -32,7 +39,7 @@ export function bindMicrophone() {
     setState('ready', message);
   }
 
-  async function start() {
+  async function start(mode = 'hold') {
     if (session) return;
     clearPlayback();
 
@@ -41,9 +48,11 @@ export function bindMicrophone() {
       return;
     }
 
-    const current = { stream: null, recorder: null, chunks: [], released: false };
+    const current = { mode, stream: null, recorder: null, chunks: [], released: false };
     session = current;
-    setState('waiting', 'Waiting for microphone permission. Keep holding to record.');
+    setState('waiting', mode === 'shortcut'
+      ? 'Waiting for microphone permission. Esc cancels.'
+      : 'Waiting for microphone permission. Keep holding to record.');
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -55,7 +64,9 @@ export function bindMicrophone() {
       if (current.released) {
         releaseStream(stream);
         session = null;
-        setState('ready', 'Microphone access allowed. Hold again to record.');
+        setState('ready', mode === 'shortcut'
+          ? 'Microphone access allowed. Press Ctrl + < again.'
+          : 'Microphone access allowed. Hold again to record.');
         return;
       }
 
@@ -75,12 +86,11 @@ export function bindMicrophone() {
         });
       }
 
-      recorder.addEventListener('stop', () => {
+      recorder.addEventListener('stop', async () => {
         releaseStream(stream);
         if (session !== current) return;
-        session = null;
-
         if (!current.released) {
+          session = null;
           setState('ready', 'Recording interrupted. Please try again.');
           return;
         }
@@ -88,6 +98,7 @@ export function bindMicrophone() {
         const type = current.chunks[0]?.type || recorder.mimeType;
         const payload = new Blob(current.chunks, { type });
         if (!payload.size || current.duration < 150) {
+          session = null;
           setState('ready', 'Recording is empty or too short. Hold to record again.');
           return;
         }
@@ -95,12 +106,50 @@ export function bindMicrophone() {
         audioUrl = URL.createObjectURL(payload);
         audio.src = audioUrl;
         audio.hidden = false;
-        setState('completed', `Recording complete (${payload.type || 'unknown format'}). Listen below.`);
+        setState('waiting', 'Transcribing recording...');
+        try {
+          const response = await fetch('/api/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': payload.type || 'application/octet-stream' },
+            body: payload,
+          });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result) {
+            throw new Error(typeof result?.detail === 'string' ? result.detail : 'Transcription service unavailable. Check the Python backend.');
+          }
+          if (typeof result.text !== 'string' || !result.text.trim()) {
+            throw new Error('No speech was recognized.');
+          }
+          if (session !== current) return;
+          transcript.textContent = result.text;
+          transcript.hidden = false;
+          setState('completed', `Transcript ready (${payload.type || 'unknown format'}). Listen below.`);
+        } catch (error) {
+          if (session === current) {
+            const message = error instanceof TypeError ? 'Could not reach the transcription service. Check the Python backend.' : error.message;
+            setState('completed', message || 'Transcription failed. Try again.');
+          }
+        } finally {
+          if (session === current) session = null;
+        }
       });
 
       recorder.start();
       current.startedAt = performance.now();
-      setState('recording', 'Recording... release to stop.');
+      setState('recording', mode === 'shortcut'
+        ? 'Recording... Ctrl + < stops. Esc cancels.'
+        : 'Recording... release to stop.');
+      // Start loading the local model during the first recording, not after release.
+      if (!preparation) {
+        preparation = fetch('/api/transcribe/prepare', { method: 'POST' })
+          .then((response) => {
+            if (!response.ok) preparation = null;
+          })
+          .catch(() => {
+            preparation = null;
+          });
+      }
+
     } catch (error) {
       if (session !== current) return;
       const denied = error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError';
@@ -112,7 +161,9 @@ export function bindMicrophone() {
     if (!session || session.released) return;
     if (!session.recorder) {
       session.released = true;
-      setState('waiting', 'Waiting for microphone permission. Hold again once allowed.');
+      setState('waiting', session.mode === 'shortcut'
+        ? 'Waiting for microphone permission. Press Ctrl + < once allowed.'
+        : 'Waiting for microphone permission. Hold again once allowed.');
       return;
     }
 
@@ -172,6 +223,31 @@ export function bindMicrophone() {
   button.addEventListener('blur', () => {
     if (heldKey !== null) interrupt();
   });
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat || event.isComposing) return;
+
+    if (event.key === 'Escape' && session && !session.released) {
+      event.preventDefault();
+      pointerId = null;
+      heldKey = null;
+      cancel('Recording cancelled.');
+      return;
+    }
+
+    // Comma is the physical key for Ctrl + <, independent of keyboard layout.
+    if (event.code !== 'Comma' || !event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.target?.isContentEditable || event.target?.closest?.('input, textarea, select')) return;
+    if (pointerId !== null || heldKey !== null) return;
+
+    if (session?.mode === 'shortcut' && !session.released) {
+      event.preventDefault();
+      stop();
+    } else if (!session) {
+      event.preventDefault();
+      start('shortcut');
+    }
+  });
+
   window.addEventListener('blur', interrupt);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) interrupt();

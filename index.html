@@ -172,9 +172,11 @@
             <button class="stylist-send" type="submit" aria-label="Generate and wear garment">↑</button>
           </form>
           <div class="stylist-voice">
-            <button id="stylist-mic" class="stylist-mic" type="button" data-state="ready" aria-describedby="mic-status">Hold to record</button>
+            <button id="stylist-mic" class="stylist-mic" type="button" data-state="ready" aria-describedby="mic-status mic-shortcut">Hold to record</button>
+            <kbd id="mic-shortcut" class="mic-shortcut" aria-label="Control plus less-than toggles recording">Ctrl + &lt;</kbd>
             <span id="mic-status" class="muted" role="status">Ready to record.</span>
             <audio id="mic-playback" controls hidden></audio>
+            <output id="mic-transcript" class="mic-transcript" aria-label="Recognized transcript" hidden></output>
           </div>
           <div class="stylist-suggestions" aria-label="Example outfit descriptions">
             <button type="button" class="suggestion-chip" data-prompt="A cherry red oversized hoodie">Red oversized hoodie</button>

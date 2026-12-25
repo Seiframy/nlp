@@ -327,8 +327,11 @@ fn place_sleeve(p: &Particle, body: &Body, cut: &Cut, arm_length: f32) -> Vec3 {
     let sign = if p.part == 1 { -1.0 } else { 1.0 };
     let upper = arm.elbow - arm.shoulder;
     let fore = arm.wrist - arm.elbow;
-    let distance = p.along * cut.sleeve * arm_length;
+    // An arm pointing at the camera is tracked too short. The sleeve then gathers on the arm
+    // and its cuff does not slide past the hand.
     let elbow = upper.length();
+    let tracked = ((elbow + fore.length()) / arm_length).min(1.0);
+    let distance = p.along * cut.sleeve * arm_length * tracked;
     let (center, dir) = if distance <= elbow {
         (arm.shoulder + upper.normalized() * distance, upper)
     } else {
@@ -340,7 +343,7 @@ fn place_sleeve(p: &Particle, body: &Body, cut: &Cut, arm_length: f32) -> Vec3 {
     }
     let up = up.normalized();
     let angle = p.armhole * std::f32::consts::PI;
-    let reach = distance / arm_length;
+    let reach = p.along * cut.sleeve;
     let radius = body.size * cut.sleeve_width * lerp(0.205, 0.125, (reach / 0.9).min(1.0));
     let tube = center + up * (angle.cos() * radius) + body.forward * (angle.sin() * radius * p.side);
     let t = (reach / 0.28).clamp(0.0, 1.0);

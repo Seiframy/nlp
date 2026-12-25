@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initRustPhysics, buildRustAvatar } from '../src/physics/rustPhysics.js';
 import { fitBodyUnderGarment } from '../src/avatar/garmentClearance.js';
+import { buildGarmentMesh } from '../src/clothes/garmentMesh.js';
 import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
 import { KinectFittingController } from '../src/vision/kinectControls.js';
@@ -73,57 +74,104 @@ function makeSyntheticLandmarks(t = 0) {
   assert.ok(rigUnmirrored.shL.x < rigUnmirrored.shR.x, 'Unmirrored shL should still be screen-left');
 }
 
-// 3. 3D Front+Back+Side-Width topology, shoulder alignment & crinkle response across garments
+// 3. Sewn garment meshes, drape, body collision and fabric behavior
 {
-  for (const garment of GARMENT_CATALOG) {
-    const sim = new ClothSimulation();
-    assert.equal(sim.count, sim.sheetCount * 2, 'Back panel must have exact same vertex count as Front');
-    // Connect representative left/right torso boundary edges without adding vertices
-    sim.setSideEdges([
-      { a: 10, b: 10 + (sim.cols + 1), flip: false },
-      { a: 22, b: 22 + (sim.cols + 1), flip: true },
-    ]);
-    assert.equal(sim.sideIndices.length, 12, 'Side edges should emit direct Front<->Back triangles with 0 extra vertices');
+  const options = { sizeScale: 1, lengthScale: 1, crinkleIntensity: 1, windStrength: 0.12 };
 
-    let maxCrinkle = 0;
-    let lastRig = null;
-
-    for (let frame = 0; frame < 90; frame++) {
-      const t = frame * (1 / 60);
-      const lm = makeSyntheticLandmarks(t);
-      lastRig = sim.step(lm, garment, {
-        dt: 1 / 60,
-        aspect: 16 / 9,
-        mirrored: true,
-        userOptions: { sizeScale: 1.0, lengthScale: 1.0, crinkleIntensity: 1.0, windStrength: 0.12 },
-      });
-      assert.ok(lastRig, `Simulation step failed for ${garment.id}`);
+  /** Largest depth of torso cloth inside the chest and waist, in shoulder widths. */
+  function torsoPenetration(sim, mesh, rig) {
+    let deepest = 0;
+    for (let v = 0; v < mesh.renderMap.length; v++) {
+      if (mesh.params[mesh.renderMap[v] * 8] !== 0) continue;
+      const d = [sim.pos[v * 3] - rig.shMid.x, sim.pos[v * 3 + 1] - rig.shMid.y, sim.pos[v * 3 + 2] - rig.shMid.z];
+      const along = (axis) => d[0] * axis.x + d[1] * axis.y + d[2] * axis.z;
+      const below = along(rig.down) / rig.torsoHeight;
+      if (below < 0.3 || below > 0.9) continue;
+      const S = sim.smoothedShoulderW;
+      // The narrowest half-width and half-depth of the torso in this range.
+      const e = Math.hypot(along(rig.right) / (0.395 * S), along(rig.forward) / (0.25 * S));
+      deepest = Math.max(deepest, (1 - e) * 0.25);
     }
-
-    // Verify shoulder seam (v=0.175) sits near shMid.y so collar sits up on the collarbone/shoulders
-    const shoulderSeamRow = Math.round(0.175 * sim.rows);
-    const centerCol = Math.round(0.5 * sim.cols);
-    const seamIdx = shoulderSeamRow * (sim.cols + 1) + centerCol;
-    const seamY = sim.pos[seamIdx * 3 + 1];
-    assert.ok(
-      Math.abs(seamY - lastRig.shMid.y) < 0.05,
-      `Shoulder seam (v=0.175) should align with shMid.y for ${garment.id}: seamY=${seamY}, shMidY=${lastRig.shMid.y}`
-    );
-
-    for (let i = 0; i < sim.pos.length; i++) {
-      assert.ok(Number.isFinite(sim.pos[i]), `Non-finite vertex position in ${garment.id}`);
-      assert.ok(Number.isFinite(sim.normals[i]), `Non-finite normal in ${garment.id}`);
-    }
-    for (let i = 0; i < sim.crinkle.length; i++) {
-      assert.ok(Number.isFinite(sim.crinkle[i]), `Non-finite crinkle in ${garment.id}`);
-      if (sim.crinkle[i] > maxCrinkle) maxCrinkle = sim.crinkle[i];
-    }
-
-    assert.ok(
-      maxCrinkle > 0.02,
-      `Expected measurable crinkle strain during movement for ${garment.id}, got ${maxCrinkle}`
-    );
+    return deepest;
   }
+
+  for (const garment of GARMENT_CATALOG) {
+    const mesh = buildGarmentMesh(garment.silhouette);
+
+    // Only the neck, hem and cuffs (or vest armholes) may have open edges.
+    const edges = new Map();
+    for (let t = 0; t < mesh.triangles.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const a = mesh.renderMap[mesh.triangles[t + k]];
+        const b = mesh.renderMap[mesh.triangles[t + ((k + 1) % 3)]];
+        const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      }
+    }
+    assert.ok([...edges.values()].every((uses) => uses <= 2), `${garment.id} should be a clean surface`);
+    const next = new Map();
+    for (const [key, uses] of edges) {
+      if (uses !== 1) continue;
+      const [a, b] = key.split('_');
+      next.set(a, [...(next.get(a) ?? []), b]);
+      next.set(b, [...(next.get(b) ?? []), a]);
+    }
+    let openings = 0;
+    const seen = new Set();
+    for (const start of next.keys()) {
+      if (seen.has(start)) continue;
+      openings++;
+      const stack = [start];
+      while (stack.length) {
+        const point = stack.pop();
+        if (seen.has(point)) continue;
+        seen.add(point);
+        stack.push(...next.get(point));
+      }
+    }
+    assert.equal(openings, 4, `${garment.id} should open only at the neck, hem and two arms`);
+
+    // Moving at 60 FPS and at a slow 15 FPS must both stay stable.
+    for (const dt of [1 / 60, 1 / 15]) {
+      const sim = new ClothSimulation();
+      sim.setMesh(mesh);
+      let rig = null;
+      for (let t = 0; t < 1.5; t += dt) {
+        rig = sim.step(makeSyntheticLandmarks(t), garment, { dt, aspect: 16 / 9, mirrored: true, userOptions: options });
+        assert.ok(rig, `Simulation step failed for ${garment.id}`);
+      }
+      assert.ok(sim.pos.every(Number.isFinite) && sim.normals.every(Number.isFinite) && sim.crinkle.every(Number.isFinite));
+      assert.ok(Math.max(...sim.crinkle) > 0.02, `Expected folds in ${garment.id}`);
+      const depth = torsoPenetration(sim, mesh, rig);
+      assert.ok(depth < 0.02, `${garment.id} should stay outside the body, got ${depth}`);
+
+      let hem = Infinity;
+      let top = -Infinity;
+      for (let i = 1; i < sim.pos.length; i += 3) {
+        hem = Math.min(hem, sim.pos[i]);
+        top = Math.max(top, sim.pos[i]);
+      }
+      assert.ok(top > rig.shMid.y && top < rig.shMid.y + rig.shoulderWidth * 0.6, `${garment.id} should sit on the shoulders`);
+      assert.ok(hem < rig.shMid.y - rig.torsoHeight * 0.8, `${garment.id} should reach the hips`);
+      assert.ok(hem > rig.shMid.y - rig.torsoHeight * 2.4, `${garment.id} should not stretch to the floor`);
+    }
+  }
+
+  // A light, soft fabric moves more in the wind than heavy denim in the same cut.
+  const mesh = buildGarmentMesh('dress');
+  const dress = GARMENT_CATALOG.find((item) => item.silhouette === 'dress');
+  const movement = ['chiffon', 'denim'].map((materialType) => {
+    const sim = new ClothSimulation();
+    sim.setMesh(mesh);
+    let total = 0;
+    for (let f = 0; f < 150; f++) {
+      const before = sim.pos.slice();
+      sim.step(makeSyntheticLandmarks(0), { ...dress, materialType }, { userOptions: { ...options, windStrength: 0.12 } });
+      if (f > 60) for (let i = 0; i < before.length; i++) total += Math.abs(sim.pos[i] - before[i]);
+    }
+    return total;
+  });
+  assert.ok(movement[0] > movement[1] * 1.5, `Chiffon should move more than denim: ${movement}`);
 }
 
 // 4. Kinect Fitting Mode dwell & two-hand stretch tests

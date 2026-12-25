@@ -2,7 +2,7 @@ import './styles.css';
 import { GARMENT_CATALOG, GARMENT_CATEGORIES } from './clothes/garmentCatalog.js';
 import { createGarmentFromPrompt } from './clothes/garmentStylist.js';
 import { createCustomGarmentEntry, getGarmentTextures } from './clothes/garmentTextures.js';
-import { ClothSimulation, GRID_COLS, GRID_ROWS } from './physics/clothSimulation.js';
+import { ClothSimulation } from './physics/clothSimulation.js';
 import { ClothRenderer } from './render/clothRenderer.js';
 import { DemoActor } from './vision/demoActor.js';
 import { KinectFittingController } from './vision/kinectControls.js';
@@ -77,6 +77,7 @@ class VirtualTryOnApp {
     this.lastFrameTime = performance.now();
     this.fpsSamples = [];
     this.lastTrackingUpdate = 0;
+    this.lastLightUpdate = 0;
     this.viewAspect = 16 / 9;
     this.lastLandmarks = null;
     this.lostTrackingFrames = 0;
@@ -153,7 +154,7 @@ class VirtualTryOnApp {
       const file = e.target.files?.[0];
       if (!file) return;
       try {
-        const custom = await createCustomGarmentEntry(file, GRID_COLS, GRID_ROWS);
+        const custom = await createCustomGarmentEntry(file);
         this.garments.unshift(custom);
         this.activeCategory = 'all';
         this._renderCategories();
@@ -421,7 +422,7 @@ class VirtualTryOnApp {
         : this.garments.filter((g) => g.category === this.activeCategory);
 
     for (const garment of filtered) {
-      const textures = getGarmentTextures(garment, GRID_COLS, GRID_ROWS);
+      const textures = getGarmentTextures(garment);
       const card = document.createElement('button');
       card.type = 'button';
       card.dataset.garmentId = garment.id;
@@ -454,8 +455,8 @@ class VirtualTryOnApp {
 
   _selectGarment(garment, snap = false) {
     this.activeGarment = garment;
-    const textures = getGarmentTextures(garment, GRID_COLS, GRID_ROWS);
-    this.sim.setSideEdges(textures.sideEdges);
+    const textures = getGarmentTextures(garment);
+    this.sim.setMesh(textures.mesh);
     this.renderer.applyGarment(garment, textures);
     if (snap) {
       this.sim.initialized = false;
@@ -610,6 +611,7 @@ class VirtualTryOnApp {
         mirrored: this.mirrored,
         userOptions: this.userOptions,
       });
+      if (rig) this.renderer.updateBody(rig, activeLandmarks, this.mirrored);
       this.renderer.updateSkeleton(activeLandmarks, this.mirrored, rig || null);
     } else {
       this.renderer.setClothVisible(false);
@@ -634,6 +636,10 @@ class VirtualTryOnApp {
       garmentName: this.activeGarment.name,
     });
 
+    if (now - this.lastLightUpdate >= 250 && (this.mode === 'demo' || this.dom.video.readyState >= 2)) {
+      this.lastLightUpdate = now;
+      this.renderer.matchLighting(this.mode === 'demo' ? this.dom.demoCanvas : this.dom.video, this.mirrored);
+    }
     this.renderer.render();
     if (this.scan.active) {
       this.scan.update({

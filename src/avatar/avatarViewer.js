@@ -37,7 +37,7 @@ export function disposeModel(model) {
     const materials = Array.isArray(object.material) ? object.material : [object.material];
     for (const material of materials) {
       material.map?.dispose();
-      material.bumpMap?.dispose();
+      material.normalMap?.dispose();
       material.dispose();
     }
   });

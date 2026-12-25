@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { getFabricNormalMap } from './fabricNormals.js';
+import { buildGarmentMesh } from './garmentMesh.js';
+import { getGarmentPattern } from './garmentPattern.js';
 
 const PANEL_SIZE = 1024;
 const ATLAS_W = PANEL_SIZE * 2; // Left half [0..0.5] = Front, Right half [0.5..1.0] = Back
@@ -15,61 +18,24 @@ function hash2d(x, y) {
  * @param {boolean} isBack - Back panel uses a higher rear neckline while matching outer silhouette.
  */
 function traceGarmentSilhouette(ctx, silhouette, W = PANEL_SIZE, H = PANEL_SIZE, isBack = false) {
+  const pattern = getGarmentPattern(silhouette, isBack);
+  const { isLongSleeve, isSleeveless } = pattern;
   const cx = W * 0.5;
-  const shL = W * 0.285;
-  const shR = W * 0.715;
-  const topY = H * 0.105; // Aligned directly with shoulder line (~0.11)
-  const pitY = H * 0.34;
-  const waistY = H * 0.56;
-  const hemY =
-    silhouette === 'dress'
-      ? H * 0.94
-      : silhouette === 'blazer'
-        ? H * 0.89
-        : H * 0.79;
-
-  const isLongSleeve =
-    silhouette === 'hoodie' ||
-    silhouette === 'jacket' ||
-    silhouette === 'varsity' ||
-    silhouette === 'blazer' ||
-    silhouette === 'blouse';
-  const isSleeveless = silhouette === 'vest';
-
-  const sleeveEndX_L = isSleeveless ? shL - W * 0.025 : isLongSleeve ? W * 0.035 : W * 0.125;
-  const sleeveEndX_R = isSleeveless ? shR + W * 0.025 : isLongSleeve ? W * 0.965 : W * 0.875;
-  const sleeveTopY = isSleeveless ? topY + H * 0.015 : isLongSleeve ? H * 0.26 : H * 0.195;
-  const sleeveBotY = isSleeveless ? pitY - H * 0.01 : isLongSleeve ? H * 0.40 : H * 0.34;
-
-  const neckW = silhouette === 'blouse' || silhouette === 'dress' ? W * 0.092 : W * 0.082;
-  const neckDip = isBack
-    ? H * 0.135
-    : silhouette === 'blouse'
-      ? H * 0.22
-      : silhouette === 'dress'
-        ? H * 0.185
-        : silhouette === 'blazer'
-          ? H * 0.245
-          : silhouette === 'vest'
-            ? H * 0.18
-            : H * 0.15;
-
-  const waistL =
-    silhouette === 'dress'
-      ? W * 0.315
-      : silhouette === 'blazer'
-        ? W * 0.295
-        : W * 0.29;
+  const shL = W * pattern.shL;
+  const shR = W - shL;
+  const topY = H * pattern.topY;
+  const pitY = H * pattern.pitY;
+  const waistY = H * pattern.waistY;
+  const hemY = H * pattern.hemY;
+  const sleeveEndX_L = W * pattern.sleeveEndL;
+  const sleeveEndX_R = W - sleeveEndX_L;
+  const sleeveTopY = H * pattern.sleeveTopY;
+  const sleeveBotY = H * pattern.sleeveBotY;
+  const neckW = W * pattern.neckW;
+  const neckDip = H * pattern.neckDip;
+  const waistL = W * pattern.waistL;
   const waistR = W - waistL;
-
-  const hemL =
-    silhouette === 'dress'
-      ? W * 0.165
-      : silhouette === 'blazer'
-        ? W * 0.27
-        : silhouette === 'hoodie'
-          ? W * 0.28
-          : W * 0.288;
+  const hemL = W * pattern.hemL;
   const hemR = W - hemL;
 
   ctx.beginPath();
@@ -224,15 +190,6 @@ function createWeavePattern(materialType, baseColor, secondaryColor, patternType
 function drawFrontDetails(ctx, garment, geo, W = PANEL_SIZE, H = PANEL_SIZE) {
   const { palette, silhouette } = garment;
   const { cx, shL, shR, topY, pitY, waistY, hemY, neckW, neckDip, waistL, waistR, hemL, hemR } = geo;
-
-  const chestGrad = ctx.createLinearGradient(shL, 0, shR, 0);
-  chestGrad.addColorStop(0, 'rgba(0,0,0,0.16)');
-  chestGrad.addColorStop(0.22, 'rgba(255,255,255,0.04)');
-  chestGrad.addColorStop(0.5, 'rgba(255,255,255,0.10)');
-  chestGrad.addColorStop(0.78, 'rgba(255,255,255,0.04)');
-  chestGrad.addColorStop(1, 'rgba(0,0,0,0.16)');
-  ctx.fillStyle = chestGrad;
-  ctx.fillRect(0, 0, W, H);
 
   ctx.strokeStyle = palette.stitch;
   ctx.lineWidth = 3;
@@ -536,13 +493,6 @@ function drawBackDetails(ctx, garment, geo, W = PANEL_SIZE, H = PANEL_SIZE) {
   const { palette, silhouette } = garment;
   const { cx, shL, shR, topY, pitY, waistY, hemY, neckW, neckDip, waistL, waistR, hemL, hemR } = geo;
 
-  const backGrad = ctx.createLinearGradient(shL, 0, shR, 0);
-  backGrad.addColorStop(0, 'rgba(0,0,0,0.18)');
-  backGrad.addColorStop(0.5, 'rgba(255,255,255,0.06)');
-  backGrad.addColorStop(1, 'rgba(0,0,0,0.18)');
-  ctx.fillStyle = backGrad;
-  ctx.fillRect(0, 0, W, H);
-
   // Rear neckline trim
   ctx.strokeStyle = palette.trim;
   ctx.lineWidth = 12;
@@ -673,275 +623,154 @@ function drawFloralPattern(ctx, palette, W, H) {
   }
 }
 
-/**
- * Extracts silhouette boundary edges where BOTH vertices sit cleanly inside the garment
- * silhouette, so side-width walls never protrude outside the smooth anti-aliased outline.
- */
-function extractBoundarySideEdges(imageData, W, H, silhouette, cols, rows) {
-  const data = imageData.data;
-  const isSolidUV = (u, v) => {
-    const px = Math.min(W - 1, Math.max(0, Math.round(u * (W - 1))));
-    const py = Math.min(H - 1, Math.max(0, Math.round(v * (H - 1))));
-    return data[(py * W + px) * 4 + 3] > 140;
-  };
-
-  // Vertex occupancy grid: only include vertices strictly inside the opaque garment
-  const stride = cols + 1;
-  const vSolid = new Uint8Array((cols + 1) * (rows + 1));
-  let maxSolidRow = 0;
-  for (let r = 0; r <= rows; r++) {
-    const v = r / rows;
-    for (let c = 0; c <= cols; c++) {
-      const u = c / cols;
-      const solid = isSolidUV(u, v) ? 1 : 0;
-      vSolid[r * stride + c] = solid;
-      if (solid && r > maxSolidRow) maxSolidRow = r;
-    }
-  }
-
-  const has = (c, r) => (c >= 0 && c <= cols && r >= 0 && r <= rows ? vSolid[r * stride + c] === 1 : false);
-  const sideEdges = [];
-
-  // Connect adjacent interior perimeter vertices along left/right sides & shoulders/sleeves
-  for (let r = 0; r < rows; r++) {
-    const vMid = (r + 0.5) / rows;
-    for (let c = 0; c <= cols; c++) {
-      if (!has(c, r) || !has(c, r + 1)) continue;
-      const leftOut = !has(c - 1, r) || !has(c - 1, r + 1);
-      const rightOut = !has(c + 1, r) || !has(c + 1, r + 1);
-      if (leftOut === rightOut) continue;
-
-      const u = c / cols;
-      const inNeckOpening = Math.abs(u - 0.5) < 0.095 && vMid < 0.25;
-      const isLeftCuff = silhouette !== 'vest' && u <= 0.16 && vMid > 0.15 && vMid < 0.44;
-      const isRightCuff = silhouette !== 'vest' && u >= 0.84 && vMid > 0.15 && vMid < 0.44;
-      if (inNeckOpening || isLeftCuff || isRightCuff) continue;
-
-      const a = r * stride + c;
-      const b = (r + 1) * stride + c;
-      sideEdges.push({ a, b, flip: rightOut });
-    }
-  }
-
-  for (let r = 0; r <= rows; r++) {
-    const v = r / rows;
-    for (let c = 0; c < cols; c++) {
-      if (!has(c, r) || !has(c + 1, r)) continue;
-      const topOut = !has(c, r - 1) || !has(c + 1, r - 1);
-      const botOut = !has(c, r + 1) || !has(c + 1, r + 1);
-      if (topOut === botOut) continue;
-
-      const uMid = (c + 0.5) / cols;
-      const inNeckOpening = Math.abs(uMid - 0.5) < 0.095 && v < 0.25;
-      const isHemOpening = botOut && r >= maxSolidRow - 1;
-      if (inNeckOpening || isHemOpening) continue;
-
-      const a = r * stride + c;
-      const b = r * stride + (c + 1);
-      sideEdges.push({ a, b, flip: topOut });
-    }
-  }
-
-  return sideEdges;
+function createPanel() {
+  const canvas = document.createElement('canvas');
+  canvas.width = PANEL_SIZE;
+  canvas.height = PANEL_SIZE;
+  return canvas;
 }
 
-/**
- * Builds and caches a 2048x1024 Front+Back texture atlas, bump map, thumbnail, and silhouette side-edges.
- */
-export function getGarmentTextures(garment, cols = 32, rows = 28) {
-  const cacheKey = `${garment.id}_${cols}x${rows}`;
-  if (textureCache.has(cacheKey)) {
-    return textureCache.get(cacheKey);
-  }
-
+function finishTextures(frontPanel, backPanel, thumbnail, materialType, mesh) {
   const atlasCanvas = document.createElement('canvas');
   atlasCanvas.width = ATLAS_W;
   atlasCanvas.height = ATLAS_H;
   const ctx = atlasCanvas.getContext('2d');
-  ctx.clearRect(0, 0, ATLAS_W, ATLAS_H);
+  ctx.drawImage(frontPanel, 0, 0);
+  ctx.drawImage(backPanel, PANEL_SIZE, 0);
 
-  // Render Front Panel into left [0..1024]
-  const frontPanel = document.createElement('canvas');
-  frontPanel.width = PANEL_SIZE;
-  frontPanel.height = PANEL_SIZE;
-  const fctx = frontPanel.getContext('2d');
-  fctx.save();
-  const frontGeo = traceGarmentSilhouette(fctx, garment.silhouette, PANEL_SIZE, PANEL_SIZE, false);
-  fctx.clip();
-  const patTile = createWeavePattern(
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = 256;
+  thumbCanvas.height = 256;
+  thumbCanvas.getContext('2d').drawImage(thumbnail, 0, 0, 256, 256);
+
+  const albedoTexture = new THREE.CanvasTexture(atlasCanvas);
+  albedoTexture.flipY = false;
+  albedoTexture.colorSpace = THREE.SRGBColorSpace;
+  albedoTexture.anisotropy = 8;
+  return {
+    albedoTexture,
+    normalTexture: getFabricNormalMap(materialType),
+    thumbnailUrl: thumbCanvas.toDataURL('image/png'),
+    mesh,
+  };
+}
+
+/**
+ * Builds and caches the front and back texture atlas, thumbnail and sewn mesh of a garment.
+ */
+export function getGarmentTextures(garment) {
+  if (textureCache.has(garment.id)) return textureCache.get(garment.id);
+
+  const tile = createWeavePattern(
     garment.materialType,
     garment.palette.base,
     garment.palette.secondary,
     garment.pattern,
     garment.patternColor
   );
-  fctx.fillStyle = fctx.createPattern(patTile, 'repeat');
-  fctx.fillRect(0, 0, PANEL_SIZE, PANEL_SIZE);
-  drawFrontDetails(fctx, garment, frontGeo, PANEL_SIZE, PANEL_SIZE);
-  fctx.restore();
-  ctx.drawImage(frontPanel, 0, 0);
-
-  // Render Back Panel into right [1024..2048]
-  const backPanel = document.createElement('canvas');
-  backPanel.width = PANEL_SIZE;
-  backPanel.height = PANEL_SIZE;
-  const bctx = backPanel.getContext('2d');
-  bctx.save();
-  const backGeo = traceGarmentSilhouette(bctx, garment.silhouette, PANEL_SIZE, PANEL_SIZE, true);
-  bctx.clip();
-  bctx.fillStyle = bctx.createPattern(patTile, 'repeat');
-  bctx.fillRect(0, 0, PANEL_SIZE, PANEL_SIZE);
-  drawBackDetails(bctx, garment, backGeo, PANEL_SIZE, PANEL_SIZE);
-  bctx.restore();
-  ctx.drawImage(backPanel, PANEL_SIZE, 0);
-
-  const frontImgData = fctx.getImageData(0, 0, PANEL_SIZE, PANEL_SIZE);
-  const sideEdges = extractBoundarySideEdges(frontImgData, PANEL_SIZE, PANEL_SIZE, garment.silhouette, cols, rows);
-
-  // Bump map
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = 512;
-  bumpCanvas.height = 512;
-  const bmctx = bumpCanvas.getContext('2d');
-  const bTile = createWeavePattern(garment.materialType, '#808080', '#606060');
-  bmctx.fillStyle = bmctx.createPattern(bTile, 'repeat');
-  bmctx.fillRect(0, 0, 512, 512);
-
-  // Thumbnail from Front panel
-  const thumbCanvas = document.createElement('canvas');
-  thumbCanvas.width = 256;
-  thumbCanvas.height = 256;
-  thumbCanvas.getContext('2d').drawImage(frontPanel, 0, 0, 256, 256);
-
-  const albedoTexture = new THREE.CanvasTexture(atlasCanvas);
-  albedoTexture.flipY = false;
-  albedoTexture.colorSpace = THREE.SRGBColorSpace;
-  albedoTexture.anisotropy = 8;
-  albedoTexture.needsUpdate = true;
-
-  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
-  bumpTexture.flipY = false;
-  bumpTexture.wrapS = THREE.RepeatWrapping;
-  bumpTexture.wrapT = THREE.RepeatWrapping;
-  bumpTexture.repeat.set(4, 4);
-  bumpTexture.needsUpdate = true;
-
-  const result = {
-    albedoTexture,
-    bumpTexture,
-    thumbnailUrl: thumbCanvas.toDataURL('image/png'),
-    sideEdges,
+  const paint = (isBack) => {
+    const canvas = createPanel();
+    const ctx = canvas.getContext('2d');
+    const geo = traceGarmentSilhouette(ctx, garment.silhouette, PANEL_SIZE, PANEL_SIZE, isBack);
+    // The mesh sets the outline. Fabric continues past the seams so no gap shows there.
+    ctx.fillStyle = ctx.createPattern(tile, 'repeat');
+    ctx.fillRect(0, 0, PANEL_SIZE, PANEL_SIZE);
+    (isBack ? drawBackDetails : drawFrontDetails)(ctx, garment, geo, PANEL_SIZE, PANEL_SIZE);
+    return canvas;
   };
+  const front = paint(false);
+  const back = paint(true);
 
-  textureCache.set(cacheKey, result);
+  const thumbnail = createPanel();
+  const ctx = thumbnail.getContext('2d');
+  traceGarmentSilhouette(ctx, garment.silhouette);
+  ctx.clip();
+  ctx.drawImage(front, 0, 0);
+
+  const result = finishTextures(front, back, thumbnail, garment.materialType, buildGarmentMesh(garment.silhouette));
+  textureCache.set(garment.id, result);
   return result;
 }
 
+/** Reads the outline of an uploaded garment image to cut a matching pattern. */
+function measureOutline(ctx) {
+  const { data } = ctx.getImageData(0, 0, PANEL_SIZE, PANEL_SIZE);
+  const step = 4;
+  const rows = [];
+  const color = [0, 0, 0];
+  let solid = 0;
+  for (let y = 0; y < PANEL_SIZE; y += step) {
+    let left = -1;
+    let right = -1;
+    for (let x = 0; x < PANEL_SIZE; x += step) {
+      const i = (y * PANEL_SIZE + x) * 4;
+      if (data[i + 3] < 140) continue;
+      if (left < 0) left = x;
+      right = x;
+      solid++;
+      for (let c = 0; c < 3; c++) color[c] += data[i + c];
+    }
+    if (left >= 0) rows.push({ y: y / PANEL_SIZE, half: (right - left) / 2 / PANEL_SIZE });
+  }
+  if (rows.length < 20) throw new Error('No garment was found in the image.');
+
+  const top = rows[0].y;
+  const bottom = rows[rows.length - 1].y;
+  const body = rows[Math.floor(rows.length * 0.75)].half;
+  const widest = Math.max(...rows.map((row) => row.half));
+  const hasSleeves = widest > body * 1.25;
+  return {
+    color: `rgb(${color.map((value) => Math.round(value / solid)).join(',')})`,
+    hasSleeves,
+    pattern: {
+      shL: 0.5 - body * 0.98,
+      topY: top + 0.01,
+      hemY: bottom - 0.01,
+      waistL: 0.5 - body * 0.97,
+      hemL: 0.5 - body * 0.97,
+      sleeveEndL: 0.5 - widest * 0.97,
+    },
+  };
+}
+
 /**
- * Builds a Front+Back atlas from a user-uploaded PNG/image (back gets solid sampled fabric tone).
+ * Builds a garment from an uploaded image. The back uses the main color of the image.
  */
-export async function createCustomGarmentEntry(file, cols = 32, rows = 28) {
+export async function createCustomGarmentEntry(file) {
   const bitmap = await createImageBitmap(file);
-
-  const frontPanel = document.createElement('canvas');
-  frontPanel.width = PANEL_SIZE;
-  frontPanel.height = PANEL_SIZE;
-  const fctx = frontPanel.getContext('2d');
-  fctx.clearRect(0, 0, PANEL_SIZE, PANEL_SIZE);
-
-  const targetW = PANEL_SIZE * 0.78;
-  const targetH = PANEL_SIZE * 0.82;
-  const scale = Math.min(targetW / bitmap.width, targetH / bitmap.height);
+  const cutout = createPanel();
+  const ctx = cutout.getContext('2d', { willReadFrequently: true });
+  const scale = Math.min((PANEL_SIZE * 0.78) / bitmap.width, (PANEL_SIZE * 0.69) / bitmap.height);
   const drawW = bitmap.width * scale;
   const drawH = bitmap.height * scale;
-  const dx = (PANEL_SIZE - drawW) * 0.5;
-  const dy = PANEL_SIZE * 0.1;
-  fctx.drawImage(bitmap, dx, dy, drawW, drawH);
+  ctx.drawImage(bitmap, (PANEL_SIZE - drawW) * 0.5, PANEL_SIZE * 0.1, drawW, drawH);
   bitmap.close();
 
-  const atlasCanvas = document.createElement('canvas');
-  atlasCanvas.width = ATLAS_W;
-  atlasCanvas.height = ATLAS_H;
-  const ctx = atlasCanvas.getContext('2d');
-  ctx.drawImage(frontPanel, 0, 0);
-  // Mirror-clean back silhouette tinted slightly darker so back view differs from chest graphic
-  ctx.save();
-  ctx.drawImage(frontPanel, PANEL_SIZE, 0);
-  ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
-  ctx.fillRect(PANEL_SIZE, 0, PANEL_SIZE, PANEL_SIZE);
-  ctx.restore();
-
-  const frontImgData = fctx.getImageData(0, 0, PANEL_SIZE, PANEL_SIZE);
-  const sideEdges = extractBoundarySideEdges(frontImgData, PANEL_SIZE, PANEL_SIZE, 'tshirt', cols, rows);
-
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = 256;
-  bumpCanvas.height = 256;
-  const bmctx = bumpCanvas.getContext('2d');
-  bmctx.fillStyle = bmctx.createPattern(createWeavePattern('cotton', '#808080', '#707070'), 'repeat');
-  bmctx.fillRect(0, 0, 256, 256);
-
-  const thumbCanvas = document.createElement('canvas');
-  thumbCanvas.width = 256;
-  thumbCanvas.height = 256;
-  thumbCanvas.getContext('2d').drawImage(frontPanel, 0, 0, 256, 256);
-
-  const albedoTexture = new THREE.CanvasTexture(atlasCanvas);
-  albedoTexture.flipY = false;
-  albedoTexture.colorSpace = THREE.SRGBColorSpace;
-  albedoTexture.anisotropy = 8;
-  albedoTexture.needsUpdate = true;
-
-  const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
-  bumpTexture.flipY = false;
-  bumpTexture.wrapS = THREE.RepeatWrapping;
-  bumpTexture.wrapT = THREE.RepeatWrapping;
-  bumpTexture.repeat.set(4, 4);
-  bumpTexture.needsUpdate = true;
+  const outline = measureOutline(ctx);
+  const back = createPanel();
+  const bctx = back.getContext('2d');
+  bctx.fillStyle = outline.color;
+  bctx.fillRect(0, 0, PANEL_SIZE, PANEL_SIZE);
+  const front = createPanel();
+  const fctx = front.getContext('2d');
+  fctx.drawImage(back, 0, 0);
+  fctx.drawImage(cutout, 0, 0);
+  const silhouette = outline.hasSleeves ? 'tshirt' : 'vest';
 
   const id = `custom-${Date.now()}`;
-  const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 26) || 'Custom Garment';
-
   const garment = {
     id,
-    name: cleanName,
+    name: file.name.replace(/\.[^.]+$/, '').slice(0, 26) || 'Custom Garment',
     category: 'all',
     subtitle: 'Uploaded Custom Piece · 3D Cotton Drape',
     tag: 'Custom Upload',
     swatch: ['#ffffff', '#5e8bff'],
-    silhouette: 'tshirt',
+    silhouette,
     materialType: 'cotton',
     palette: { base: '#ffffff', secondary: '#8892a4', accent: '#5e8bff' },
-    physics: {
-      stiffness: 0.92,
-      bendStiffness: 0.42,
-      damping: 0.955,
-      gravity: 0.36,
-      windSensitivity: 0.35,
-      crinkleDepth: 0.9,
-      crinkleScale: 1.0,
-      roughness: 0.78,
-      metalness: 0.04,
-      sheen: 0.25,
-    },
-    fit: {
-      shoulderScale: 1.08,
-      torsoLength: 1.04,
-      hemFlare: 1.0,
-      sleeveReach: 0.72,
-      neckDrop: 0.08,
-      zOffset: 0.075,
-      waistPin: 0.22,
-    },
+    physics: { roughness: 0.78 },
+    fit: { shoulderScale: 1.24, torsoLength: 1.04, hemFlare: 1.0, sleeveReach: 0.55, zOffset: 0.15 },
   };
-
-  textureCache.set(`${id}_${cols}x${rows}`, {
-    albedoTexture,
-    bumpTexture,
-    thumbnailUrl: thumbCanvas.toDataURL('image/png'),
-    sideEdges,
-  });
-
+  textureCache.set(id, finishTextures(front, back, cutout, 'cotton', buildGarmentMesh(silhouette, outline.pattern)));
   return garment;
 }

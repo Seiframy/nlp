@@ -41,41 +41,31 @@ export function extractRustBodyRig(landmarks, aspect, mirrored, refState) {
   return rig;
 }
 
-function configure(sim) {
+function view(id, length, Type = Float32Array) {
+  return new Type(physics.memory.buffer, physics.cloth_ptr(id), length);
+}
+
+/** Copies a sewn garment mesh into the solver. The solver holds one garment at a time. */
+export function loadRustCloth(mesh) {
   if (!physics) throw new Error('Rust physics is not initialized');
-  if (!physics.configure(sim.cols, sim.rows)) throw new Error('Unsupported cloth grid size');
+  const particles = mesh.params.length / 8;
+  const loaded = physics.cloth_load(particles, mesh.renderMap.length, mesh.triangles.length / 3, mesh.springs.length / 3);
+  if (!loaded) throw new Error('Unsupported garment mesh size');
+  view(0, mesh.params.length).set(mesh.params);
+  view(1, mesh.renderMap.length, Uint32Array).set(mesh.renderMap);
+  view(2, mesh.triangles.length, Uint32Array).set(mesh.triangles);
+  view(3, mesh.springs.length, Uint32Array).set(mesh.springs);
+  if (!physics.cloth_start()) throw new Error('Invalid garment mesh');
 }
 
-function view(id, length) {
-  return new Float32Array(physics.memory.buffer, physics.buffer_ptr(id), length);
-}
-
-export function prepareRustTargets(sim, fit, rig) {
-  configure(sim);
-  view(11, fit.length).set(fit);
-  view(12, rig.length).set(rig);
-  if (!physics.prepare_targets()) throw new Error('Rust garment fitting failed');
-
-  sim.targetPos.set(view(2, sim.targetPos.length));
-  sim.pinWeight.set(view(3, sim.pinWeight.length));
-  sim.restDx.set(view(4, sim.restDx.length));
-  sim.restShear.set(view(5, sim.restShear.length));
-  sim.restBend.set(view(6, sim.restBend.length));
-  sim.restWidth.set(view(7, sim.restWidth.length));
-}
-
-export function stepRustPhysics(sim, frame) {
-  configure(sim);
-
-  view(0, sim.pos.length).set(sim.pos);
-  view(1, sim.prevPos.length).set(sim.prevPos);
-  view(8, frame.length).set(frame);
-  if (!physics.step()) throw new Error('Rust physics step failed');
-
-  sim.pos.set(view(0, sim.pos.length));
-  sim.prevPos.set(view(1, sim.prevPos.length));
-  sim.normals.set(view(9, sim.normals.length));
-  sim.crinkle.set(view(10, sim.crinkle.length));
+export function stepRustCloth(sim, pose, settings, snap) {
+  view(4, pose.length).set(pose);
+  view(5, settings.length).set(settings);
+  if (!physics.cloth_step(snap)) return false;
+  sim.pos.set(view(6, sim.pos.length));
+  sim.normals.set(view(7, sim.normals.length));
+  sim.crinkle.set(view(8, sim.crinkle.length));
+  return true;
 }
 
 // The scan photos already match the mirrored, cover-cropped video coordinates.

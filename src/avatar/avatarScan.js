@@ -178,8 +178,7 @@ export class AvatarScan {
       canvas.getContext('2d').drawImage(cloth, 0, 0);
       this.photo = canvas;
       this.garment = this.app.renderer.captureGarment();
-      const middle = Math.round(this.app.sim.rows * 0.3) * (this.app.sim.cols + 1) + Math.round(this.app.sim.cols * 0.5);
-      this.garmentDepth = this.app.sim.restWidth[middle] * 0.4;
+      this.garmentDepth = this.app.sim.bodyDepth * 0.5;
     }
     this.captures.push({ ...captured, aspect, rig, landmarks: landmarks.map((point) => ({ ...point })), mirrored: this.mirrored, demo: this.demo, aligned });
     this.captureError = null;

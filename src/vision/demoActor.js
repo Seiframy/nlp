@@ -29,7 +29,7 @@ export class DemoActor {
     const shMidX = 0.5 + swayX;
     const shMidY = 0.29 + bounceY;
 
-    const shSpan = 0.098 * (1.0 - Math.abs(twistZ) * 0.18);
+    const shSpan = 0.074 * (1.0 - Math.abs(twistZ) * 0.18);
     // Landmark 11 = person's left shoulder, 12 = person's right shoulder
     const lm11 = {
       x: shMidX + shSpan,
@@ -52,14 +52,14 @@ export class DemoActor {
     const rUpperAng = 0.22 + rightArmLift * 1.25;
 
     const lm13 = {
-      x: lm11.x + Math.sin(lUpperAng) * 0.072,
-      y: lm11.y + Math.cos(lUpperAng) * 0.138,
+      x: lm11.x + Math.sin(lUpperAng) * 0.084,
+      y: lm11.y + Math.cos(lUpperAng) * 0.15,
       z: lm11.z - 0.05 - leftArmLift * 0.1,
       visibility: 0.98,
     };
     const lm14 = {
-      x: lm12.x - Math.sin(rUpperAng) * 0.072,
-      y: lm12.y + Math.cos(rUpperAng) * 0.138,
+      x: lm12.x - Math.sin(rUpperAng) * 0.084,
+      y: lm12.y + Math.cos(rUpperAng) * 0.15,
       z: lm12.z - 0.05 - rightArmLift * 0.09,
       visibility: 0.98,
     };
@@ -68,19 +68,19 @@ export class DemoActor {
     const rForeAng = rUpperAng + 0.3 + Math.cos(t * 2.0) * 0.22;
 
     const lm15 = {
-      x: lm13.x + Math.sin(lForeAng) * 0.068,
-      y: lm13.y + Math.cos(lForeAng) * 0.128,
+      x: lm13.x + Math.sin(lForeAng) * 0.079,
+      y: lm13.y + Math.cos(lForeAng) * 0.14,
       z: lm13.z - 0.08,
       visibility: 0.97,
     };
     const lm16 = {
-      x: lm14.x - Math.sin(rForeAng) * 0.068,
-      y: lm14.y + Math.cos(rForeAng) * 0.128,
+      x: lm14.x - Math.sin(rForeAng) * 0.079,
+      y: lm14.y + Math.cos(rForeAng) * 0.14,
       z: lm14.z - 0.08,
       visibility: 0.97,
     };
 
-    const hipSpan = 0.066 * (1.0 - Math.abs(twistZ) * 0.12);
+    const hipSpan = 0.046 * (1.0 - Math.abs(twistZ) * 0.12);
     const lm23 = { x: hipX + hipSpan, y: hipY, z: twistZ * 0.5, visibility: 0.98 };
     const lm24 = { x: hipX - hipSpan, y: hipY, z: -twistZ * 0.5, visibility: 0.98 };
     const lm25 = { x: lm23.x + 0.008, y: hipY + 0.21, z: 0.02, visibility: 0.95 };
@@ -174,7 +174,7 @@ export class DemoActor {
     // Legs
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#384152';
-    ctx.lineWidth = 46;
+    ctx.lineWidth = 58;
     ctx.beginPath();
     ctx.moveTo(h23x, h23y);
     ctx.lineTo(k25x, k25y);
@@ -199,7 +199,7 @@ export class DemoActor {
 
     // Arms
     ctx.strokeStyle = '#be927a';
-    ctx.lineWidth = 34;
+    ctx.lineWidth = 38;
     ctx.beginPath();
     ctx.moveTo(s11x, s11y);
     ctx.lineTo(e13x, e13y);

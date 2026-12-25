@@ -62,7 +62,7 @@ After `npm.cmd run build`, restart the Python backend using the same Uvicorn com
 ## Architecture
 
 - `rust/src/pose.rs` extracts the 3D body rig from MediaPipe landmarks.
-- `rust/src/lib.rs` computes garment fitting targets, spring rest lengths, Verlet integration, constraints, collision, normals and fabric crinkles.
+- `rust/src/cloth.rs` cuts the sewn garment to the tracked body and simulates it with XPBD: fabric stiffness, gravity, air, friction and collision with an elliptical torso and rounded arms.
 - `src/physics/rustPhysics.js` loads WebAssembly and transfers typed arrays between the browser and Rust.
 - `src/vision`, `src/render` and `src/clothes` handle camera input, browser rendering, garment textures and gestures. The stylist form sends a text prompt to the Python API.
 - `src/clothes/garmentCatalog.json` defines the eight shared garment templates.

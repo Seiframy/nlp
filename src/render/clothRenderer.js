@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { BodyProxy } from './bodyProxy.js';
 
 const POSE_CONNECTIONS = [
   [11, 12],
@@ -29,7 +31,9 @@ export class ClothRenderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     // Orthographic camera keeps (x, y) aligned 1:1 with video landmarks regardless of chest Z depth
@@ -38,129 +42,88 @@ export class ClothRenderer {
     this.camera.lookAt(0, 0, 0);
 
     this._setupLights();
-    this._setupClothMeshes();
+    this._setupClothMesh();
+    this.body = new BodyProxy();
+    this.scene.add(this.body.group);
     this._setupDebugOverlays();
   }
 
   _setupLights() {
-    const hemi = new THREE.HemisphereLight(0xf6f8ff, 0x3b3530, 1.35);
-    this.scene.add(hemi);
+    const generator = new THREE.PMREMGenerator(this.renderer);
+    this.environment = generator.fromScene(new RoomEnvironment(), 0.04);
+    generator.dispose();
+    this.scene.environment = this.environment.texture;
+    this.scene.environmentIntensity = 0.55;
 
-    const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.85);
-    keyLight.position.set(1.4, 2.2, 3.2);
-    this.scene.add(keyLight);
+    this.keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    this.keyLight.castShadow = true;
+    this.keyLight.shadow.mapSize.set(1024, 1024);
+    this.keyLight.shadow.bias = -0.0008;
+    this.keyLight.shadow.normalBias = 0.006;
+    this.keyLight.shadow.radius = 5;
+    this.scene.add(this.keyLight, this.keyLight.target);
 
-    const fillLight = new THREE.DirectionalLight(0xbcd2ff, 0.85);
-    fillLight.position.set(-2.0, 0.4, 2.2);
-    this.scene.add(fillLight);
-
-    const rimLight = new THREE.DirectionalLight(0xffdfc2, 0.75);
-    rimLight.position.set(0.0, 1.8, -1.5);
-    this.scene.add(rimLight);
+    // Lighting that follows the camera image, see matchLighting.
+    this.light = { side: 0.35, level: 1, color: new THREE.Color(1, 1, 1) };
+    this.lightCanvas = document.createElement('canvas');
+    this.lightCanvas.width = 24;
+    this.lightCanvas.height = 14;
+    this.lightContext = this.lightCanvas.getContext('2d', { willReadFrequently: true });
   }
 
-  _injectCrinkleShader(material) {
+  /** Estimates brightness, tint and the brighter side of the room from a video frame. */
+  matchLighting(source, mirrored) {
+    const { width, height } = this.lightCanvas;
+    this.lightContext.drawImage(source, 0, 0, width, height);
+    const { data } = this.lightContext.getImageData(0, 0, width, height);
+    const total = [0, 0, 0];
+    let left = 0;
+    let right = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const luminance = data[i] * 0.21 + data[i + 1] * 0.72 + data[i + 2] * 0.07;
+      if ((i / 4) % width < width / 2) left += luminance;
+      else right += luminance;
+      for (let c = 0; c < 3; c++) total[c] += data[i + c];
+    }
+    const mean = (left + right) / (width * height) / 255;
+    if (mean < 0.01) return;
+    const side = ((right - left) / (right + left)) * (mirrored ? -1 : 1);
+    const strongest = Math.max(...total);
+    const tint = new THREE.Color(...total.map((value) => 1 - (1 - value / strongest) * 0.45));
+    const blend = 0.25;
+    this.light.side += (THREE.MathUtils.clamp(side * 3, -1, 1) - this.light.side) * blend;
+    this.light.level += (THREE.MathUtils.clamp(0.55 + mean, 0.72, 1.2) - this.light.level) * blend;
+    this.light.color.lerp(tint, blend);
+  }
+
+  _injectFabricShader(material) {
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.uSheen = this.customUniforms.uSheen;
-      shader.uniforms.uCrinkleShade = this.customUniforms.uCrinkleShade;
-
+      shader.uniforms.uCrinkleShade = this.crinkleShade;
       shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           attribute float aCrinkle;
-           varying float vCrinkle;`
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           vCrinkle = aCrinkle;`
-        );
-
+        .replace('#include <common>', '#include <common>\nattribute float aCrinkle;\nattribute float aLining;\nvarying float vCrinkle;\nvarying float vLining;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrinkle = aCrinkle;\nvLining = aLining;');
       shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uCrinkleShade;\nvarying float vCrinkle;\nvarying float vLining;')
         .replace(
-          '#include <common>',
-          `#include <common>
-           uniform float uSheen;
-           uniform float uCrinkleShade;
-           varying float vCrinkle;`
-        )
-        .replace(
-          '#include <dithering_fragment>',
-          `
-          float creaseAO = 1.0 - clamp(vCrinkle, 0.0, 1.0) * uCrinkleShade;
-          float viewDot = abs(dot(normalize(vNormal), normalize(vViewPosition)));
-          float rim = pow(1.0 - clamp(viewDot, 0.0, 1.0), 2.4);
-          gl_FragColor.rgb *= creaseAO;
-          gl_FragColor.rgb += vec3(0.98, 0.96, 1.0) * rim * uSheen * (0.35 + vCrinkle * 0.9);
-          #include <dithering_fragment>`
+          '#include <opaque_fragment>',
+          `// Folded cloth and the inside of the garment receive less light.
+           outgoingLight *= 1.0 - clamp(vCrinkle, 0.0, 1.0) * uCrinkleShade;
+           if (!gl_FrontFacing) outgoingLight *= mix(1.0, 0.42, vLining);
+           #include <opaque_fragment>`
         );
     };
   }
 
-  _setupClothMeshes() {
-    this.posAttr = new THREE.BufferAttribute(this.sim.pos, 3);
-    this.posAttr.setUsage(THREE.DynamicDrawUsage);
-    this.normalAttr = new THREE.BufferAttribute(this.sim.normals, 3);
-    this.normalAttr.setUsage(THREE.DynamicDrawUsage);
-    this.uvAttr = new THREE.BufferAttribute(this.sim.uvs, 2);
-    this.crinkleAttr = new THREE.BufferAttribute(this.sim.crinkle, 1);
-    this.crinkleAttr.setUsage(THREE.DynamicDrawUsage);
-
-    this.customUniforms = {
-      uSheen: { value: 0.25 },
-      uCrinkleShade: { value: 0.34 },
-    };
-
-    // 1. Front + Back Panel Mesh (uses 2048x1024 Front+Back atlas)
-    this.panelGeometry = new THREE.BufferGeometry();
-    this.panelGeometry.setAttribute('position', this.posAttr);
-    this.panelGeometry.setAttribute('normal', this.normalAttr);
-    this.panelGeometry.setAttribute('uv', this.uvAttr);
-    this.panelGeometry.setAttribute('aCrinkle', this.crinkleAttr);
-    this.panelGeometry.setIndex(new THREE.BufferAttribute(this.sim.panelIndices, 1));
-
-    this.material = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      transparent: true,
-      alphaTest: 0.08,
-      // FrontSide culls Back panel when facing camera (keeps neck/V-neck open) and shows Back when turned 180°
-      side: THREE.FrontSide,
-      roughness: 0.78,
-      metalness: 0.04,
-      bumpScale: 0.015,
-    });
-    this._injectCrinkleShader(this.material);
-
-    this.clothMesh = new THREE.Mesh(this.panelGeometry, this.material);
+  _setupClothMesh() {
+    this.crinkleShade = { value: 0.3 };
+    this.geometry = new THREE.BufferGeometry();
+    this.material = new THREE.MeshPhysicalMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.8 });
+    this._injectFabricShader(this.material);
+    this.clothMesh = new THREE.Mesh(this.geometry, this.material);
     this.clothMesh.frustumCulled = false;
+    this.clothMesh.castShadow = true;
+    this.clothMesh.receiveShadow = true;
     this.scene.add(this.clothMesh);
-
-    // 2. Side-Width Mesh (direct Front <-> Back triangles along silhouette sides, zero extra vertices)
-    this.sideGeometry = new THREE.BufferGeometry();
-    this.sideGeometry.setAttribute('position', this.posAttr);
-    this.sideGeometry.setAttribute('normal', this.normalAttr);
-    this.sideGeometry.setAttribute('uv', this.uvAttr);
-    this.sideGeometry.setAttribute('aCrinkle', this.crinkleAttr);
-    this.sideGeometry.setIndex(new THREE.BufferAttribute(this.sim.sideIndices, 1));
-
-    this.sideMaterial = new THREE.MeshStandardMaterial({
-      color: 0xd0d4dc,
-      side: THREE.DoubleSide,
-      roughness: 0.8,
-      metalness: 0.04,
-      bumpScale: 0.015,
-    });
-    this._injectCrinkleShader(this.sideMaterial);
-
-    this.sideMesh = new THREE.Mesh(this.sideGeometry, this.sideMaterial);
-    this.sideMesh.frustumCulled = false;
-    this.scene.add(this.sideMesh);
-
-    // 3. Wireframe overlay (shows Front + Back grids + direct Front<->Back width lines)
-    this.wireGeometry = new THREE.BufferGeometry();
-    this.wireGeometry.setAttribute('position', this.posAttr);
-    this.wireGeometry.setIndex(new THREE.BufferAttribute(this.sim.allIndices, 1));
 
     this.wireMaterial = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
@@ -168,10 +131,26 @@ export class ClothRenderer {
       transparent: true,
       opacity: 0.28,
     });
-    this.wireMesh = new THREE.Mesh(this.wireGeometry, this.wireMaterial);
+    this.wireMesh = new THREE.Mesh(this.geometry, this.wireMaterial);
     this.wireMesh.visible = false;
     this.wireMesh.frustumCulled = false;
     this.scene.add(this.wireMesh);
+  }
+
+  /** Points the geometry at the buffers of the garment now loaded in the simulation. */
+  _loadGeometry() {
+    this.geometry.dispose();
+    this.geometry = new THREE.BufferGeometry();
+    for (const [name, array, size] of [
+      ['position', this.sim.pos, 3], ['normal', this.sim.normals, 3], ['aCrinkle', this.sim.crinkle, 1],
+    ]) {
+      this.geometry.setAttribute(name, new THREE.BufferAttribute(array, size).setUsage(THREE.DynamicDrawUsage));
+    }
+    this.geometry.setAttribute('aLining', new THREE.BufferAttribute(this.sim.mesh.lining, 1));
+    this.geometry.setAttribute('uv', new THREE.BufferAttribute(this.sim.mesh.uvs, 2));
+    this.geometry.setIndex(new THREE.BufferAttribute(this.sim.mesh.triangles, 1));
+    this.clothMesh.geometry = this.geometry;
+    this.wireMesh.geometry = this.geometry;
   }
 
   _setupDebugOverlays() {
@@ -239,27 +218,50 @@ export class ClothRenderer {
   }
 
   applyGarment(garment, textures) {
+    this._loadGeometry();
+    const { physics } = garment;
+    const shiny = garment.materialType === 'silk';
     this.material.map = textures.albedoTexture;
-    this.material.bumpMap = textures.bumpTexture;
-    this.material.roughness = garment.physics.roughness ?? 0.78;
-    this.material.metalness = garment.physics.metalness ?? 0.04;
+    this.material.normalMap = textures.normalTexture;
+    this.material.normalScale.setScalar(shiny ? 0.25 : 0.55);
+    this.material.roughness = shiny ? 0.42 : Math.max(physics.roughness ?? 0.8, 0.62);
+    this.material.metalness = 0;
+    // Fuzzy fabrics scatter light at the edges.
+    this.material.sheen = garment.materialType === 'ripstop' ? 0.1 : 0.5;
+    this.material.sheenRoughness = shiny ? 0.35 : 0.8;
+    this.material.sheenColor.set(garment.palette?.base || '#ffffff').lerp(new THREE.Color(1, 1, 1), 0.35);
     this.material.needsUpdate = true;
-
-    this.sideMaterial.color.set(garment.palette?.base || '#d0d4dc');
-    this.sideMaterial.bumpMap = textures.bumpTexture;
-    this.sideMaterial.roughness = garment.physics.roughness ?? 0.8;
-    this.sideMaterial.metalness = garment.physics.metalness ?? 0.04;
-    this.sideMaterial.needsUpdate = true;
-
-    this.customUniforms.uSheen.value = garment.physics.sheen ?? 0.25;
-
-    this.sideGeometry.setIndex(new THREE.BufferAttribute(this.sim.sideIndices, 1));
-    this.wireGeometry.setIndex(new THREE.BufferAttribute(this.sim.allIndices, 1));
   }
 
   setClothVisible(visible) {
     this.clothMesh.visible = visible;
-    this.sideMesh.visible = visible;
+    if (!visible) this.body.setVisible(false);
+  }
+
+  /** Moves the occluding body and the shadow light with the tracked person. */
+  updateBody(rig, landmarks, mirrored) {
+    const size = this.sim.smoothedShoulderW;
+    const knees = [25, 26].map((i) => {
+      const point = landmarks[i];
+      if (!point || (point.visibility ?? 1) < 0.4) return null;
+      const x = (mirrored ? 0.5 - point.x : point.x - 0.5) * 2 * this.aspect;
+      return { x, y: (0.5 - point.y) * 2, z: rig.hipMid.z };
+    });
+    this.body.update(rig, size, this.sim.smoothedTorsoH, mirrored ? knees : knees.reverse(), this.sim.sleeveLength);
+
+    const { side, level, color } = this.light;
+    const { x, y, z } = rig.hipMid;
+    this.keyLight.target.position.set(x, y, z);
+    this.keyLight.position.set(x + side * 2.4, y + 2.4, z + 2.9);
+    this.keyLight.color.copy(color);
+    this.keyLight.intensity = 2.2 * level;
+    this.scene.environmentIntensity = 0.55 * level;
+    const camera = this.keyLight.shadow.camera;
+    const reach = size * 3.2;
+    if (Math.abs(camera.right - reach) > reach * 0.05) {
+      Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.5, far: 8 });
+      camera.updateProjectionMatrix();
+    }
   }
 
   setWireframeVisible(visible) {
@@ -323,34 +325,30 @@ export class ClothRenderer {
   }
 
   render() {
-    this.posAttr.needsUpdate = true;
-    this.normalAttr.needsUpdate = true;
-    this.crinkleAttr.needsUpdate = true;
+    for (const name of ['position', 'normal', 'aCrinkle']) {
+      if (this.geometry.attributes[name]) this.geometry.attributes[name].needsUpdate = true;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
   captureGarment() {
     const group = new THREE.Group();
     group.name = 'Saved virtual garment';
-    for (const source of [this.clothMesh, this.sideMesh]) {
-      const geometry = source.geometry.clone();
-      geometry.computeBoundingSphere();
-      const material = source.material.clone();
-      if (material.map) material.map = material.map.clone();
-      if (material.bumpMap) material.bumpMap = material.bumpMap.clone();
-      const mesh = new THREE.Mesh(geometry, material);
-      group.add(mesh);
-    }
+    const geometry = this.geometry.clone();
+    geometry.computeBoundingSphere();
+    const material = this.material.clone();
+    material.map = material.map?.clone() ?? null;
+    material.normalMap = material.normalMap?.clone() ?? null;
+    group.add(new THREE.Mesh(geometry, material));
     return group;
   }
 
   dispose() {
-    this.panelGeometry.dispose();
-    this.sideGeometry.dispose();
-    this.wireGeometry.dispose();
+    this.geometry.dispose();
     this.material.dispose();
-    this.sideMaterial.dispose();
     this.wireMaterial.dispose();
+    this.body.dispose();
+    this.environment.dispose();
     this.renderer.dispose();
   }
 }

@@ -192,7 +192,7 @@ export function buildGarmentMesh(silhouette, override = null) {
     const [part, side, across, , height, , along] = params.slice(id * PARTICLE_STRIDE, (id + 1) * PARTICLE_STRIDE);
     if (part > 0) return along > 0.85 ? 1 : 0;
     // The inside of the back collar sits behind the neck and is not drawn.
-    if (side === -1 && height < 0.21) return 2;
+    if (side === -1 && height < 0.21 && Math.abs(across) < 0.42) return 2;
     return !front.isSleeveless && Math.abs(across) > 0.7 && height < front.pitY + 0.06 ? 0 : 1;
   });
 

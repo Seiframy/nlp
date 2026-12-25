@@ -204,6 +204,32 @@ function makeSyntheticLandmarks(t = 0) {
     }
   }
 
+  // A sudden change of pose must not leave the hem folded upward.
+  for (const garment of GARMENT_CATALOG) {
+    const mesh = buildGarmentMesh(garment.silhouette);
+    const sim = new ClothSimulation();
+    sim.setMesh(mesh);
+    const vertex = new Map();
+    mesh.renderMap.forEach((particle, v) => vertex.set(particle, v));
+    const threads = [];
+    for (let i = 0; i < mesh.springs.length; i += 3) {
+      const [a, b, type] = mesh.springs.subarray(i, i + 3);
+      const [heightA, heightB] = [mesh.params[a * 8 + 4], mesh.params[b * 8 + 4]];
+      if (type !== 0 || mesh.params[a * 8] || mesh.params[b * 8] || heightA < 0.5) continue;
+      threads.push(heightA < heightB ? [vertex.get(a), vertex.get(b)] : [vertex.get(b), vertex.get(a)]);
+    }
+    for (let f = 0; f < 480; f++) {
+      // Jumps between two poses every second, with the body shifted, leaning and lifted.
+      const jump = Math.floor(f / 60) % 2;
+      const lm = makeSyntheticLandmarks(jump ? 2.1 : 0).map((point) => ({
+        ...point, x: point.x + jump * 0.08, y: point.y - jump * 0.05 }));
+      assert.ok(sim.step(lm, garment, { dt: 1 / 60, userOptions: options }));
+      if (f % 60 !== 59) continue;
+      const folded = threads.filter(([upper, lower]) => sim.pos[lower * 3 + 1] > sim.pos[upper * 3 + 1]).length;
+      assert.ok(folded < threads.length * 0.03, `${garment.id} hem stays folded: ${folded} of ${threads.length}`);
+    }
+  }
+
   // A light, soft fabric moves more in the wind than heavy denim in the same cut.
   const mesh = buildGarmentMesh('dress');
   const dress = GARMENT_CATALOG.find((item) => item.silhouette === 'dress');

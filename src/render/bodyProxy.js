@@ -62,7 +62,16 @@ export class BodyProxy {
     this.group.visible = visible;
   }
 
-  _placeLimb(part, from, to, radius) {
+  /** Places a limb. A bare section can be given for the part that hides cloth behind it. */
+  _placeLimb(part, from, to, radius, bareFrom = from) {
+    const [hide, shade] = part.children;
+    this._placeCapsule(hide, bareFrom, to, radius);
+    // The shadow uses the whole limb, so it has no edge where the sleeve ends.
+    this._placeCapsule(shade, from, to, radius);
+    part.visible = true;
+  }
+
+  _placeCapsule(part, from, to, radius) {
     const a = new THREE.Vector3(from.x, from.y, from.z);
     const b = new THREE.Vector3(to.x, to.y, to.z);
     const axis = b.clone().sub(a);
@@ -70,7 +79,6 @@ export class BodyProxy {
     part.position.copy(a).add(b).multiplyScalar(0.5);
     part.quaternion.setFromUnitVectors(UP, axis.divideScalar(length));
     part.scale.set(radius, length / 3, radius);
-    part.visible = true;
   }
 
   /** Shows only the bare part of an arm. A sleeve would otherwise be cut by the body inside it. */
@@ -80,14 +88,13 @@ export class BodyProxy {
     const mix = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
     const upper = Math.hypot(elbow.x - shoulder.x, elbow.y - shoulder.y, elbow.z - shoulder.z);
     const fore = Math.hypot(wrist.x - elbow.x, wrist.y - elbow.y, wrist.z - elbow.z);
-    if (covered < upper) {
-      this._placeLimb(this.limbs[first], mix(shoulder, elbow, covered / upper), elbow, radius);
-    } else {
-      this.limbs[first].visible = false;
-    }
-    const start = Math.max(0, (covered - upper) / Math.max(fore, 1e-4));
-    if (start < 1) this._placeLimb(this.limbs[first + 1], mix(elbow, wrist, start), wrist, radius * 0.8);
-    else this.limbs[first + 1].visible = false;
+    const [upperLimb, foreLimb] = [this.limbs[first], this.limbs[first + 1]];
+    const bareUpper = Math.min(1, covered / Math.max(upper, 1e-4));
+    this._placeLimb(upperLimb, shoulder, elbow, radius, mix(shoulder, elbow, bareUpper));
+    upperLimb.children[0].visible = bareUpper < 1;
+    const bareFore = Math.min(1, Math.max(0, covered - upper) / Math.max(fore, 1e-4));
+    this._placeLimb(foreLimb, elbow, wrist, radius * 0.8, mix(elbow, wrist, bareFore));
+    foreLimb.children[0].visible = bareFore < 1;
   }
 
   /** `covered` is the sleeve length measured from the shoulder. */
@@ -111,7 +118,7 @@ export class BodyProxy {
     this._placeArm(0, rig.shL, rig.elL, rig.wrL, r * 0.095, covered);
     this._placeArm(2, rig.shR, rig.elR, rig.wrR, r * 0.095, covered);
     [[4, rig.hipL, knees?.[0]], [5, rig.hipR, knees?.[1]]].forEach(([limb, hip, knee]) => {
-      if (knee) this._placeLimb(this.limbs[limb], hip, knee, r * 0.165);
+      if (knee) this._placeLimb(this.limbs[limb], hip, knee, r * 0.15);
       else this.limbs[limb].visible = false;
     });
     this.setVisible(true);

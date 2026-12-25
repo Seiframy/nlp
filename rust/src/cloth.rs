@@ -612,7 +612,33 @@ impl Cloth {
                     &mut p,
                 );
             }
+            if part > 0 {
+                p = self.tuck_underarm(p, i, body, s);
+            }
             self.pos[i] = p;
+        }
+    }
+
+    /// Spare sleeve cloth next to the armhole stays inside the torso panels instead of
+    /// poking through them. Farther down, the sleeve may pass in front of the chest.
+    fn tuck_underarm(&self, p: Vec3, i: usize, body: &Body, s: &Settings) -> Vec3 {
+        let along = self.particles[i].along;
+        if along > 0.4 {
+            return p;
+        }
+        let local = body.local(p);
+        let half = 0.55 * s.size * s.cut.width;
+        let inside = 1.0 - (local.0 / half).powi(2);
+        if inside <= 0.0 || local.1 < 0.0 {
+            return p;
+        }
+        let panel = 0.36 * s.size * s.cut.depth * inside.sqrt();
+        let allowed = panel * 0.8 + s.size * (along - 0.12).max(0.0);
+        let excess = local.2.abs() - allowed;
+        if excess > 0.0 {
+            p - body.forward * (excess * local.2.signum())
+        } else {
+            p
         }
     }
 
@@ -631,7 +657,7 @@ impl Cloth {
             self.integrate(s, dt);
             self.solve_springs(s, dt);
             self.attach(&body, s, dt);
-            self.limit(step as f32 / steps as f32, s.size);
+            self.limit(step as f32 / steps as f32, s.size, body.down);
             self.limit_stretch(if step == steps { 8 } else { 2 });
             self.collide(&body, &before, s);
             if step == steps {
@@ -647,10 +673,21 @@ impl Cloth {
 
     /// Keeps cloth within a set distance of its place on the body. The distance is small at
     /// the shoulders and grows toward the cuffs and hem, where the cloth moves freely.
-    fn limit(&mut self, t: f32, size: f32) {
+    fn limit(&mut self, t: f32, size: f32, down: Vec3) {
         for i in 0..self.pos.len() {
             let place = self.placed_before[i].lerp(self.placed[i], t);
-            let offset = self.pos[i] - place;
+            let mut offset = self.pos[i] - place;
+            // A hem swings outward but hardly rises. Without this, a sudden movement can fold
+            // it upward, and the folded cloth would stay that way.
+            let p = &self.particles[i];
+            if p.part == 0 {
+                let below = ((p.height - PIT) / 0.45).clamp(0.0, 1.4);
+                let rise = -offset.dot(down) - size * (0.03 + 0.05 * below * below);
+                if rise > 0.0 {
+                    offset = offset + down * rise;
+                    self.pos[i] = place + offset;
+                }
+            }
             let far = offset.length();
             let reach = self.reach[i] * size;
             if far > reach {

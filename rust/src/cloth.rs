@@ -14,6 +14,7 @@ const POSE_VALUES: usize = 33;
 const SETTINGS: usize = 18;
 const ATTACHED: u32 = 1;
 const RIBBED: u32 = 2;
+const MAX_STRETCH: f32 = 1.02;
 
 /// Body half-width and half-depth in shoulder widths, by torso heights below the shoulders.
 const TORSO: [(f32, f32, f32); 11] = [
@@ -271,14 +272,14 @@ struct Particle {
 impl Particle {
     fn reach(&self) -> f32 {
         if self.part > 0 {
-            return 0.035 + 0.075 * self.along;
+            return 0.06 + 0.06 * self.along;
         }
         let edge = ((self.across.abs() - 0.6) / 0.3).clamp(0.0, 1.0);
         if self.height <= PIT {
-            return lerp(lerp(0.03, 0.08, self.armhole), 0.035, edge);
+            return lerp(lerp(0.05, 0.09, self.armhole), 0.06, edge);
         }
         let below = (self.height - PIT) / 0.45;
-        lerp(0.08, 0.035, edge * (1.0 - below * 4.0).max(0.0)) + 0.42 * below * below + 0.12 * below
+        lerp(0.09, 0.06, edge * (1.0 - below * 4.0).max(0.0)) + 0.42 * below * below + 0.12 * below
     }
 }
 
@@ -469,6 +470,14 @@ impl Cloth {
         for spring in &mut self.springs {
             let (a, b) = (spring.a, spring.b);
             spring.rest = (self.rest[b] - self.rest[a]).length();
+            // The pattern pose bunches cloth under the arm. A real sleeve is cut only a little
+            // shorter there than along the top.
+            let (pa, pb) = (&self.particles[a], &self.particles[b]);
+            if pa.part > 0 || pb.part > 0 {
+                let along = |p: &Particle| if p.part > 0 { p.along } else { 0.0 };
+                let cut_length = (along(pa) - along(pb)).abs() * s.cut.sleeve * s.arm;
+                spring.rest = spring.rest.max(cut_length * 0.78);
+            }
             // Knitted ribs pull the hem and cuffs inward.
             let ribbed = |i: usize| self.particles[i].flags & RIBBED != 0;
             if spring.kind == 1 && ribbed(a) && ribbed(b) {
@@ -532,6 +541,24 @@ impl Cloth {
         }
     }
 
+    /// Cloth resists stretching strongly once it is pulled past `MAX_STRETCH`.
+    fn limit_stretch(&mut self, passes: usize) {
+        for _ in 0..passes {
+            for spring in self.springs.iter().filter(|spring| spring.kind < 2) {
+                let (a, b) = (self.pos[spring.a], self.pos[spring.b]);
+                let delta = b - a;
+                let length = delta.length();
+                let longest = spring.rest * MAX_STRETCH;
+                if length > longest {
+                    let (wa, wb) = (self.inv_mass[spring.a], self.inv_mass[spring.b]);
+                    let push = (length - longest) / (length * (wa + wb));
+                    self.pos[spring.a] = a + delta * (push * wa);
+                    self.pos[spring.b] = b - delta * (push * wb);
+                }
+            }
+        }
+    }
+
     fn attach(&mut self, body: &Body, s: &Settings, dt: f32) {
         // Only the shoulder seam and back collar are held, softly. Everything else hangs.
         let compliance = 1.0 / (60.0 * dt * dt);
@@ -566,16 +593,10 @@ impl Cloth {
                 // Rounded shoulders support the garment beside the neck.
                 for (now, old) in body.arms.iter().zip(&before.arms) {
                     let tip = |arm: &Arm| arm.shoulder.lerp(arm.elbow, 0.15);
-                    let mut contact =
-                        limb_contact(p, [now.shoulder, tip(now)], [old.shoulder, tip(old)], [radii[0]; 2]);
-                    // The shoulder seam always comes to rest on top of the shoulder.
-                    if let Some(c) = &mut contact {
-                        if self.particles[i].armhole < 0.12 && c.normal.dot(body.down) > 0.0 {
-                            c.depth = (radii[0] + (p - now.shoulder).dot(body.down)) * 0.3;
-                            c.normal = body.down * -1.0;
-                        }
-                    }
-                    touch(contact, &mut p);
+                    touch(
+                        limb_contact(p, [now.shoulder, tip(now)], [old.shoulder, tip(old)], [radii[0]; 2]),
+                        &mut p,
+                    );
                 }
             } else {
                 let (now, old) = (&body.arms[part - 1], &before.arms[part - 1]);
@@ -608,7 +629,11 @@ impl Cloth {
             self.solve_springs(s, dt);
             self.attach(&body, s, dt);
             self.limit(step as f32 / steps as f32, s.size);
+            self.limit_stretch(if step == steps { 8 } else { 2 });
             self.collide(&body, &before, s);
+            if step == steps {
+                self.limit_stretch(4);
+            }
             for i in 0..self.pos.len() {
                 self.vel[i] = (self.pos[i] - self.old[i]) * (1.0 / dt);
             }
@@ -743,4 +768,24 @@ pub extern "C" fn cloth_start() -> bool {
 #[no_mangle]
 pub extern "C" fn cloth_step(snap: bool) -> bool {
     CLOTH.with(|cloth| cloth.borrow_mut().step(snap))
+}
+
+/// Returns how far threads are stretched past the cut size, for one share of all threads.
+/// `cloth_stretch(0.99)` gives the ratio that 99% of threads stay below. Used by the tests.
+#[no_mangle]
+pub extern "C" fn cloth_stretch(share: f32) -> f32 {
+    CLOTH.with(|cloth| {
+        let cloth = cloth.borrow();
+        let mut ratios: Vec<f32> = cloth
+            .springs
+            .iter()
+            .filter(|spring| spring.kind < 2 && spring.rest > 1e-6)
+            .map(|spring| (cloth.pos[spring.b] - cloth.pos[spring.a]).length() / spring.rest)
+            .collect();
+        if ratios.is_empty() {
+            return 0.0;
+        }
+        ratios.sort_by(f32::total_cmp);
+        ratios[((ratios.len() - 1) as f32 * share.clamp(0.0, 1.0)) as usize]
+    })
 }

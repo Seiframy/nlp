@@ -58,6 +58,11 @@ export function loadRustCloth(mesh) {
   if (!physics.cloth_start()) throw new Error('Invalid garment mesh');
 }
 
+/** Stretch ratio that the given share of threads stays below, where 1 is the cut size. */
+export function rustClothStretch(share) {
+  return physics.cloth_stretch(share);
+}
+
 export function stepRustCloth(sim, pose, settings, snap) {
   view(4, pose.length).set(pose);
   view(5, settings.length).set(settings);

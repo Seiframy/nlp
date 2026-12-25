@@ -6,6 +6,7 @@ import { extractRustBodyRig, loadRustCloth, stepRustCloth } from './rustPhysics.
  * on a moving body made of an elliptical torso and rounded arms. The solver runs in Rust.
  */
 
+const MEASURE_SECONDS = 0.5;
 let loadedSimulation = null;
 
 function clamp(v, min, max) {
@@ -14,6 +15,10 @@ function clamp(v, min, max) {
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+function median(values) {
+  return [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 }
 
 function distance(a, b) {
@@ -31,9 +36,9 @@ export class ClothSimulation {
     this.smoothedShoulderW = 0;
     this.smoothedTorsoH = 0;
     this.smoothedArm = 0;
-    this.facingFrames = 0;
     this.bodyDepth = 0;
     this.sleeveLength = 0;
+    this.remeasure();
     this.refState = { refRatio: 0.72, yawSign: 1 };
   }
 
@@ -55,25 +60,51 @@ export class ClothSimulation {
     return extractRustBodyRig(landmarks, aspect, mirrored, refState);
   }
 
-  _measure(rig) {
-    const arms = [['shL', 'elL', 'wrL'], ['shR', 'elR', 'wrR']]
-      .map(([shoulder, elbow, wrist]) => distance(rig[shoulder], rig[elbow]) + distance(rig[elbow], rig[wrist]));
-    if (this.smoothedShoulderW === 0) {
-      this.smoothedShoulderW = rig.shoulderWidth;
-      this.smoothedTorsoH = rig.torsoHeight;
-      this.smoothedArm = Math.max(...arms);
+  /** Measures the person again, for example after someone else steps in front of the camera. */
+  remeasure() {
+    this.samples = [];
+    this.measuredFor = 0;
+    this.locked = false;
+    this.changedFrames = 0;
+    this.initialized = false;
+  }
+
+  /**
+   * Cuts the garment once. Half a second of front-facing frames sets the size, which then stays
+   * fixed. Only a lasting change of scale, from walking closer or farther, resizes everything
+   * together, so the proportions never change.
+   */
+  _measure(rig, dt) {
+    const width = rig.shoulderWidth;
+    if (this.locked) {
+      const facing = Math.abs(rig.forward.z) > 0.98;
+      const change = width / this.smoothedShoulderW - 1;
+      if (facing) this.changedFrames = Math.abs(change) > (this.changedFrames > 20 ? 0.02 : 0.08) ? this.changedFrames + 1 : 0;
+      if (facing && this.changedFrames > 20) {
+        const scale = 1 + change * 0.08;
+        this.smoothedShoulderW *= scale;
+        this.smoothedTorsoH *= scale;
+        this.smoothedArm *= scale;
+      }
+      return;
     }
-    // Body size is only reliable when the person faces the camera. Learning it slowly keeps
-    // the garment from growing and shrinking during a turn.
+
+    this.measuredFor += dt;
+    const arm = Math.max(...[['shL', 'elL', 'wrL'], ['shR', 'elR', 'wrR']]
+      .map(([shoulder, elbow, wrist]) => distance(rig[shoulder], rig[elbow]) + distance(rig[elbow], rig[wrist])));
     const facing = Math.abs(rig.forward.z) > 0.98;
-    if (facing) this.facingFrames++;
-    const rate = !facing ? 0 : this.facingFrames < 40 ? 0.1 : 0.02;
-    this.smoothedShoulderW = lerp(this.smoothedShoulderW, rig.shoulderWidth, rate);
-    this.smoothedTorsoH = lerp(this.smoothedTorsoH, rig.torsoHeight, rate);
-    // An arm pointing at the camera looks short, so the length grows faster than it shrinks.
-    const arm = Math.max(...arms);
-    this.smoothedArm = lerp(this.smoothedArm, arm, arm > this.smoothedArm ? 0.03 : 0.005);
-    return clamp(this.smoothedArm, this.smoothedShoulderW * 0.8, this.smoothedShoulderW * 1.8);
+    if (!facing && this.samples.length) {
+      this.locked = this.samples.length >= 5 && this.measuredFor >= MEASURE_SECONDS;
+      return;
+    }
+    // A sideways first frame is only a temporary estimate.
+    if (facing) this.samples.push([width, rig.torsoHeight, arm]);
+    const [w, h, a] = this.samples.length
+      ? [0, 1, 2].map((i) => median(this.samples.map((sample) => sample[i]))) : [width, rig.torsoHeight, arm];
+    this.smoothedShoulderW = w;
+    this.smoothedTorsoH = h;
+    this.smoothedArm = clamp(a, w * 0.8, w * 1.8);
+    this.locked = this.samples.length >= 5 && this.measuredFor >= MEASURE_SECONDS;
   }
 
   step(landmarks, garment, { dt = 1 / 60, aspect = 16 / 9, mirrored = true, userOptions = {} } = {}) {
@@ -87,7 +118,8 @@ export class ClothSimulation {
       this.initialized = false;
     }
 
-    const arm = this._measure(rig);
+    this._measure(rig, clamp(dt, 0, 0.1));
+    const arm = this.smoothedArm;
     const { fit, physics } = garment;
     const fabric = FABRICS[garment.materialType] ?? FABRICS.cotton;
     const size = userOptions.sizeScale ?? 1;

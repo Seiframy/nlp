@@ -244,7 +244,7 @@ class VirtualTryOnApp {
   _resetOptions() {
     this.userOptions = { ...DEFAULT_OPTIONS };
     this._syncOptionSliders();
-    this.sim.initialized = false;
+    this.sim.remeasure();
   }
 
   _stepGarment(delta) {
@@ -343,7 +343,7 @@ class VirtualTryOnApp {
       this.dom.video.loop = false;
       await this.dom.video.play();
       this.poseTracker.reset();
-      this.sim.initialized = false;
+      this.sim.remeasure();
       const camLabel = track?.label ? ` (${track.label})` : '';
       this._setStatus(`Live camera active${camLabel} · Keep shoulders in view`);
     } catch (err) {
@@ -370,7 +370,7 @@ class VirtualTryOnApp {
     this.dom.cameraPrompt.classList.add('hidden');
     this.dom.video.classList.add('hidden');
     this.dom.demoCanvas.classList.remove('hidden');
-    this.sim.initialized = false;
+    this.sim.remeasure();
     this._setStatus('Demo active');
   }
 
@@ -394,7 +394,7 @@ class VirtualTryOnApp {
     this.dom.video.loop = true;
     await this.dom.video.play();
     this.poseTracker.reset();
-    this.sim.initialized = false;
+    this.sim.remeasure();
     this._setStatus(`Tracking video: ${file.name}`);
   }
 
@@ -597,6 +597,8 @@ class VirtualTryOnApp {
       this.lostTrackingFrames = 0;
     } else {
       this.lostTrackingFrames++;
+      // Someone else may be next in front of the camera.
+      if (this.lostTrackingFrames === 18) this.sim.remeasure();
     }
 
     const activeLandmarks = this.lostTrackingFrames < 18 ? this.lastLandmarks : null;

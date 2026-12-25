@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { initRustPhysics, buildRustAvatar } from '../src/physics/rustPhysics.js';
+import { initRustPhysics, buildRustAvatar, rustClothStretch } from '../src/physics/rustPhysics.js';
 import { fitBodyUnderGarment } from '../src/avatar/garmentClearance.js';
 import { buildGarmentMesh } from '../src/clothes/garmentMesh.js';
 import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
@@ -166,7 +166,7 @@ function makeSyntheticLandmarks(t = 0) {
       let size = null;
       for (let f = 0; f < fps * 5; f++) {
         const t = f / fps;
-        const turn = t * 1.3;
+        const turn = Math.max(0, t - 0.7) * 1.4;
         const lift = 0.3 + 1.1 * (1 - Math.cos(t * 2.5));
         const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.9 }));
         const place = (i, x, y) => {
@@ -180,8 +180,10 @@ function makeSyntheticLandmarks(t = 0) {
         }
         const rig = sim.step(lm, garment, { dt: 1 / fps, aspect: 16 / 9, mirrored: true, userOptions: options });
         assert.ok(rig, `${garment.id} failed at ${fps} FPS`);
-        size ??= sim.smoothedShoulderW;
-        assert.ok(Math.abs(sim.smoothedShoulderW / size - 1) < 0.12, `${garment.id} changed size during the turn: ${sim.smoothedShoulderW / size} at ${f / fps} s`);
+        // The size is measured during the first half second and then stays fixed.
+        if (t > 0.7) size ??= sim.smoothedShoulderW;
+        assert.ok(rustClothStretch(0.9) < 1.12, `${garment.id} stretches too much at ${fps} FPS: ${rustClothStretch(0.9)}`);
+        if (size) assert.ok(sim.smoothedShoulderW === size, `${garment.id} changed size during the turn: ${sim.smoothedShoulderW / size} at ${f / fps} s`);
 
         let farthest = 0;
         for (let v = 0; v < mesh.renderMap.length; v++) {

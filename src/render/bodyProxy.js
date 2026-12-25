@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
 // Same body shape as TORSO in rust/src/cloth.rs: distance below the shoulders in torso
-// heights, then half-width and half-depth in shoulder widths.
+// heights, then half-width and half-depth in shoulder widths. The neck is kept narrow at its
+// base so the inside of the back collar stays visible beside it.
 const TORSO = [
-  [-0.30, 0.135, 0.135], [-0.16, 0.14, 0.14], [-0.07, 0.21, 0.15], [0.02, 0.43, 0.22],
+  [-0.30, 0.135, 0.135], [-0.16, 0.14, 0.14], [-0.05, 0.145, 0.14], [0.06, 0.42, 0.22],
   [0.25, 0.45, 0.285], [0.55, 0.395, 0.25], [0.85, 0.44, 0.275], [1.0, 0.46, 0.285],
 ];
 const AROUND = 28;
@@ -19,7 +20,7 @@ export class BodyProxy {
     // Slightly smaller than the collision body so it never pokes through the cloth.
     this.shrink = 0.84;
     this.occluder = new THREE.MeshBasicMaterial({ colorWrite: false });
-    this.shadow = new THREE.ShadowMaterial({ opacity: 0.34, depthWrite: false });
+    this.shadow = new THREE.ShadowMaterial({ opacity: 0.22, depthWrite: false });
 
     this.torsoGeometry = new THREE.BufferGeometry();
     this.torsoGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TORSO.length * AROUND * 3), 3));
@@ -73,7 +74,9 @@ export class BodyProxy {
   }
 
   /** Shows only the bare part of an arm. A sleeve would otherwise be cut by the body inside it. */
-  _placeArm(first, shoulder, elbow, wrist, radius, covered) {
+  _placeArm(first, shoulder, elbow, wrist, radius, sleeve) {
+    // The rounded end of the arm must also stay inside the cuff.
+    const covered = sleeve + radius * 0.6;
     const mix = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t });
     const upper = Math.hypot(elbow.x - shoulder.x, elbow.y - shoulder.y, elbow.z - shoulder.z);
     const fore = Math.hypot(wrist.x - elbow.x, wrist.y - elbow.y, wrist.z - elbow.z);

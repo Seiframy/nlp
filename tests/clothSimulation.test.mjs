@@ -157,6 +157,51 @@ function makeSyntheticLandmarks(t = 0) {
     }
   }
 
+  // Sleeves stay on the arms, and the garment keeps its size, during a full turn with moving arms.
+  for (const garment of GARMENT_CATALOG) {
+    const mesh = buildGarmentMesh(garment.silhouette);
+    for (const fps of garment.silhouette === 'blouse' ? [15, 60, 144] : [15, 60]) {
+      const sim = new ClothSimulation();
+      sim.setMesh(mesh);
+      let size = null;
+      for (let f = 0; f < fps * 5; f++) {
+        const t = f / fps;
+        const turn = t * 1.3;
+        const lift = 0.3 + 1.1 * (1 - Math.cos(t * 2.5));
+        const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0.9 }));
+        const place = (i, x, y) => {
+          lm[i] = { x: 0.5 + (x * Math.cos(turn)) / (16 / 9), y, z: (x * Math.sin(turn)) / (16 / 9), visibility: 0.99 };
+        };
+        for (const [side, shoulder, elbow, wrist, hip] of [[1, 11, 13, 15, 23], [-1, 12, 14, 16, 24]]) {
+          place(shoulder, side * 0.13, 0.3);
+          place(elbow, side * (0.13 + Math.sin(lift) * 0.17), 0.3 + Math.cos(lift) * 0.17);
+          place(wrist, side * (0.13 + Math.sin(lift) * 0.33), 0.3 + Math.cos(lift) * 0.33);
+          place(hip, side * 0.08, 0.62);
+        }
+        const rig = sim.step(lm, garment, { dt: 1 / fps, aspect: 16 / 9, mirrored: true, userOptions: options });
+        assert.ok(rig, `${garment.id} failed at ${fps} FPS`);
+        size ??= sim.smoothedShoulderW;
+        assert.ok(Math.abs(sim.smoothedShoulderW / size - 1) < 0.12, `${garment.id} changed size during the turn: ${sim.smoothedShoulderW / size} at ${f / fps} s`);
+
+        let farthest = 0;
+        for (let v = 0; v < mesh.renderMap.length; v++) {
+          const part = mesh.params[mesh.renderMap[v] * 8];
+          if (!part) continue;
+          const [shoulder, elbow, wrist] = part === 1 ? [rig.shL, rig.elL, rig.wrL] : [rig.shR, rig.elR, rig.wrR];
+          // Distance on screen, where the arm position is reliable.
+          const distance = Math.min(...[[shoulder, elbow], [elbow, wrist]].map(([a, b]) => {
+            const [dx, dy] = [b.x - a.x, b.y - a.y];
+            const [px, py] = [sim.pos[v * 3] - a.x, sim.pos[v * 3 + 1] - a.y];
+            const along = Math.min(1, Math.max(0, (px * dx + py * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
+            return Math.hypot(px - dx * along, py - dy * along);
+          }));
+          farthest = Math.max(farthest, distance / sim.smoothedShoulderW);
+        }
+        assert.ok(farthest < 0.6, `${garment.id} sleeve left the arm at ${fps} FPS: ${farthest}`);
+      }
+    }
+  }
+
   // A light, soft fabric moves more in the wind than heavy denim in the same cut.
   const mesh = buildGarmentMesh('dress');
   const dress = GARMENT_CATALOG.find((item) => item.silhouette === 'dress');

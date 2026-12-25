@@ -108,7 +108,8 @@ export class ClothRenderer {
           '#include <opaque_fragment>',
           `// Folded cloth and the inside of the garment receive less light.
            outgoingLight *= 1.0 - clamp(vCrinkle, 0.0, 1.0) * uCrinkleShade;
-           if (!gl_FrontFacing) outgoingLight *= mix(1.0, 0.42, vLining);
+           if (!gl_FrontFacing && vLining > 1.4) discard;
+           if (!gl_FrontFacing) outgoingLight *= mix(1.0, 0.42, min(vLining, 1.0));
            #include <opaque_fragment>`
         );
     };

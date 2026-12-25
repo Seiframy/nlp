@@ -31,6 +31,7 @@ export class ClothSimulation {
     this.smoothedShoulderW = 0;
     this.smoothedTorsoH = 0;
     this.smoothedArm = 0;
+    this.facingFrames = 0;
     this.bodyDepth = 0;
     this.sleeveLength = 0;
     this.refState = { refRatio: 0.72, yawSign: 1 };
@@ -57,16 +58,21 @@ export class ClothSimulation {
   _measure(rig) {
     const arms = [['shL', 'elL', 'wrL'], ['shR', 'elR', 'wrR']]
       .map(([shoulder, elbow, wrist]) => distance(rig[shoulder], rig[elbow]) + distance(rig[elbow], rig[wrist]));
-    if (!this.initialized) {
+    if (this.smoothedShoulderW === 0) {
       this.smoothedShoulderW = rig.shoulderWidth;
       this.smoothedTorsoH = rig.torsoHeight;
       this.smoothedArm = Math.max(...arms);
     }
-    this.smoothedShoulderW = lerp(this.smoothedShoulderW, rig.shoulderWidth, 0.08);
-    this.smoothedTorsoH = lerp(this.smoothedTorsoH, rig.torsoHeight, 0.08);
+    // Body size is only reliable when the person faces the camera. Learning it slowly keeps
+    // the garment from growing and shrinking during a turn.
+    const facing = Math.abs(rig.forward.z) > 0.98;
+    if (facing) this.facingFrames++;
+    const rate = !facing ? 0 : this.facingFrames < 40 ? 0.1 : 0.02;
+    this.smoothedShoulderW = lerp(this.smoothedShoulderW, rig.shoulderWidth, rate);
+    this.smoothedTorsoH = lerp(this.smoothedTorsoH, rig.torsoHeight, rate);
     // An arm pointing at the camera looks short, so the length grows faster than it shrinks.
     const arm = Math.max(...arms);
-    this.smoothedArm = lerp(this.smoothedArm, arm, arm > this.smoothedArm ? 0.08 : 0.01);
+    this.smoothedArm = lerp(this.smoothedArm, arm, arm > this.smoothedArm ? 0.03 : 0.005);
     return clamp(this.smoothedArm, this.smoothedShoulderW * 0.8, this.smoothedShoulderW * 1.8);
   }
 
@@ -93,7 +99,7 @@ export class ClothSimulation {
 
     // Bare arms start just inside the cuff, or at the shoulder of a vest.
     this.sleeveLength = garment.silhouette === 'vest'
-      ? this.smoothedShoulderW * 0.04 : clamp(fit.sleeveReach, 0.2, 0.95) * arm * 0.92;
+      ? this.smoothedShoulderW * 0.04 : clamp(fit.sleeveReach, 0.2, 0.95) * arm;
 
     const points = [
       rig.shMid, rig.right, rig.down, rig.forward,

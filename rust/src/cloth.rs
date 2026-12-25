@@ -72,13 +72,15 @@ impl Body {
         .join_arms()
     }
 
-    /// Tracked depth is noisy. Moves each arm so its shoulder stays in the torso plane.
+    /// Tracked depth is noisy. Puts each shoulder at the depth of the torso without moving
+    /// the arm on screen, where its position is reliable.
     fn join_arms(mut self) -> Self {
-        for arm in &mut self.arms {
-            let shift = self.forward * (arm.shoulder - self.center).dot(self.forward);
-            arm.shoulder = arm.shoulder - shift;
-            arm.elbow = arm.elbow - shift;
-            arm.wrist = arm.wrist - shift;
+        for (arm, sign) in self.arms.iter_mut().zip([-1.0, 1.0]) {
+            let depth = self.center.2 + self.right.2 * (sign * 0.5 * self.size);
+            let shift = Vec3(0.0, 0.0, depth - arm.shoulder.2);
+            arm.shoulder = arm.shoulder + shift;
+            arm.elbow = arm.elbow + shift;
+            arm.wrist = arm.wrist + shift;
         }
         self
     }
@@ -266,6 +268,20 @@ struct Particle {
     flags: u32,
 }
 
+impl Particle {
+    fn reach(&self) -> f32 {
+        if self.part > 0 {
+            return 0.035 + 0.075 * self.along;
+        }
+        let edge = ((self.across.abs() - 0.6) / 0.3).clamp(0.0, 1.0);
+        if self.height <= PIT {
+            return lerp(lerp(0.03, 0.08, self.armhole), 0.035, edge);
+        }
+        let below = (self.height - PIT) / 0.45;
+        lerp(0.08, 0.035, edge * (1.0 - below * 4.0).max(0.0)) + 0.42 * below * below + 0.12 * below
+    }
+}
+
 const PIT: f32 = 0.34;
 const SHOULDER_LINE: f32 = 0.175;
 
@@ -292,7 +308,12 @@ fn place_torso(p: &Particle, body: &Body, cut: &Cut) -> Vec3 {
         below = (PIT - SHOULDER_LINE) * unit + (p.height - PIT) * unit * cut.length;
     }
     below -= s * 0.02 * (1.0 - q) * p.across.abs();
-    body.world(half * around, below, z * p.side)
+    // The shoulders can tilt or lift on their own. The yoke follows them and the chest does not.
+    let arm = &body.arms[usize::from(p.across > 0.0)];
+    let lifted = arm.shoulder - body.world(p.across.signum() * s * 0.5, 0.0, 0.0);
+    let fade = 1.0 - ((p.height - SHOULDER_LINE) / 0.24).clamp(0.0, 1.0);
+    let weight = p.across.abs().min(1.0).powf(1.5) * fade * fade * (3.0 - 2.0 * fade);
+    body.world(half * around, below, z * p.side) + lifted * weight
 }
 
 fn place_sleeve(p: &Particle, body: &Body, cut: &Cut, arm_length: f32) -> Vec3 {
@@ -354,6 +375,11 @@ struct Cloth {
     normals: Vec<Vec3>,
     area: Vec<f32>,
     inv_mass: Vec<f32>,
+    /// Skinned position of every particle at the start and end of the frame.
+    placed_before: Vec<Vec3>,
+    placed: Vec<Vec3>,
+    /// Allowed distance from that position, in shoulder widths.
+    reach: Vec<f32>,
     fitted: Option<(Cut, f32, f32, f32)>,
     body: Option<Body>,
 }
@@ -412,6 +438,7 @@ impl Cloth {
             .chunks_exact(3)
             .map(|s| Spring { a: s[0] as usize, b: s[1] as usize, kind: s[2] as usize, rest: 0.0 })
             .collect();
+        self.reach = self.particles.iter().map(Particle::reach).collect();
         self.springs.iter().all(|s| s.a < count && s.b < count && s.kind < 4)
     }
 
@@ -580,41 +607,26 @@ impl Cloth {
             self.integrate(s, dt);
             self.solve_springs(s, dt);
             self.attach(&body, s, dt);
+            self.limit(step as f32 / steps as f32, s.size);
             self.collide(&body, &before, s);
             for i in 0..self.pos.len() {
                 self.vel[i] = (self.pos[i] - self.old[i]) * (1.0 / dt);
             }
             before = body;
         }
-        self.recover(to, s);
         self.update_normals();
     }
 
-    /// Returns cloth that a fast shoulder or arm passed through to its own side of the body.
-    fn recover(&mut self, body: &Body, s: &Settings) {
-        for (i, p) in self.particles.iter().enumerate() {
-            if p.part == 0 {
-                let wrong_side = body.local(self.pos[i]).2 * p.side < -s.size * 0.02;
-                if p.height < PIT && p.armhole > 0.1 && wrong_side {
-                    self.pos[i] = self.pos[i].lerp(place_torso(p, body, &s.cut), 0.35);
-                    self.vel[i] = Vec3::default();
-                }
-                continue;
-            }
-            let arm = &body.arms[(p.part - 1) as usize];
-            let target = place_sleeve(p, body, &s.cut, s.arm);
-            let along = p.along * s.cut.sleeve * s.arm;
-            let upper = (arm.elbow - arm.shoulder).length().max(1e-6);
-            let axis = if along <= upper {
-                arm.shoulder.lerp(arm.elbow, along / upper)
-            } else {
-                let fore = (arm.wrist - arm.elbow).length().max(1e-6);
-                arm.elbow.lerp(arm.wrist, ((along - upper) / fore).min(1.0))
-            };
-            let (offset, wanted) = (self.pos[i] - axis, target - axis);
-            if offset.dot(wanted) < 0.3 * offset.length() * wanted.length() {
-                self.pos[i] = self.pos[i].lerp(target, 0.35);
-                self.vel[i] = Vec3::default();
+    /// Keeps cloth within a set distance of its place on the body. The distance is small at
+    /// the shoulders and grows toward the cuffs and hem, where the cloth moves freely.
+    fn limit(&mut self, t: f32, size: f32) {
+        for i in 0..self.pos.len() {
+            let place = self.placed_before[i].lerp(self.placed[i], t);
+            let offset = self.pos[i] - place;
+            let far = offset.length();
+            let reach = self.reach[i] * size;
+            if far > reach {
+                self.pos[i] = place + offset * (reach / far);
             }
         }
     }
@@ -640,11 +652,14 @@ impl Cloth {
             return false;
         }
         self.fit(&s);
+        self.placed_before = std::mem::take(&mut self.placed);
+        self.placed = self.place(&body, &s.cut, s.arm);
         let jumped = self
             .body
             .is_some_and(|old| (old.center - body.center).length() > s.size * 0.8);
         if snap || jumped || self.body.is_none() {
-            self.pos = self.place(&body, &s.cut, s.arm);
+            self.pos.clone_from(&self.placed);
+            self.placed_before.clone_from(&self.placed);
             self.vel.fill(Vec3::default());
             self.update_normals();
             // Let the cloth fall into place before it is first shown.

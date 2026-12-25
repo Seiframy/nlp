@@ -68,6 +68,7 @@ UNSUPPORTED_TYPES = (
     "jeans", "sneaker", "sandal", "sock", "glove", "belt", "swimsuit",
     "jumpsuit", "romper", "bag", "handbag", "suitcase", "underwear", "bra",
     "cardigan", "sweater", "camisole", "tank top", "poncho", "overalls", "tracksuit", "leggings",
+    "necktie", "beanie", "cap", "pyjama", "pajama", "watch",
 )
 UNSUPPORTED_MODIFIERS = (
     "velvet", "polyester", "leather", "cashmere", "suede", "lace",
@@ -100,6 +101,8 @@ WORD_FORMS = {
     "camisoles": "camisole", "ponchos": "poncho", "tracksuits": "tracksuit",
     "stripes": "stripe", "pinstripes": "pinstripe",
     "dots": "dot", "checks": "check", "sleeves": "sleeve", "sleeved": "sleeve",
+    "neckties": "necktie", "beanies": "beanie", "caps": "cap", "pyjamas": "pyjama",
+    "pajamas": "pajama", "watches": "watch",
     "pockets": "pocket", "cuffs": "cuff", "lapels": "lapel", "buckles": "buckle",
     "drawstrings": "drawstring", "necks": "neck", "hems": "hem",
 }

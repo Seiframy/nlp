@@ -94,6 +94,7 @@ The catalog is represented with word unigrams, bigrams and TF-IDF, based on the 
 - [Frontend integration](docs/python-migration/frontend-integration.md)
 - [Evaluation method and benchmark](docs/python-migration/evaluation-report.md)
 - [Measured benchmark results](evaluation/results.json)
+- [Voice and stylist commands: schema, dataset, intent classifier, results](docs/stylist-commands.md)
 - [Educational notebook](notebooks/stylist_nlp.ipynb)
 - [Academic review](docs/python-migration/academic-review.md)
 

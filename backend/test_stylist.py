@@ -120,7 +120,7 @@ def test_api_contract():
     response = client.post("/api/stylist", json={"prompt": " red hoodie "})
     assert response.status_code == 200
     data = response.json()
-    assert set(data) == {"garment", "reply"}
+    assert set(data) == {"garment", "reply", "command"}
     garment = data["garment"]
     assert set(garment) == set(TEMPLATES["charcoal-hoodie"]) | {"pattern", "patternColor"}
     assert client.post("/api/stylist", json={"prompt": "   pants"}).json()["garment"] is None

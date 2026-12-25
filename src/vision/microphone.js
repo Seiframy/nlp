@@ -1,4 +1,4 @@
-export function bindMicrophone() {
+export function bindMicrophone(onTranscript) {
   const button = document.getElementById('stylist-mic');
   const status = document.getElementById('mic-status');
   const audio = document.getElementById('mic-playback');
@@ -123,7 +123,12 @@ export function bindMicrophone() {
           if (session !== current) return;
           transcript.textContent = result.text;
           transcript.hidden = false;
-          setState('completed', `Transcript ready (${payload.type || 'unknown format'}). Listen below.`);
+          setState('waiting', 'Styling your request...');
+          const applied = await onTranscript(result.text);
+          if (session !== current) return;
+          setState('completed', applied
+            ? 'Garment applied. Hold to record again.'
+            : 'Current garment kept. See the stylist reply above.');
         } catch (error) {
           if (session === current) {
             const message = error instanceof TypeError ? 'Could not reach the transcription service. Check the Python backend.' : error.message;

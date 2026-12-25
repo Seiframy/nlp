@@ -59,7 +59,7 @@ Three genuine existing M4A recordings were submitted via FastAPI TestClient with
 
 An additional in-memory WebM/Opus conversion of the first real recording returned the same text (HTTP 200, 2.218 s including cold loading), validating the browser audio format. These are local API smoke measurements, not a new accuracy or physical-webcam benchmark. The transcript UI and MIME forwarding passed a simulated recording lifecycle test. The project lead manually tested and approved speech recognition and its responsiveness.
 
-Open http://localhost:5173, hold the microphone button, speak a garment request and release. Compare the displayed transcript, listen to playback and try another command. Verify that typed input and fitting still work. The transcript does not automatically submit a garment command. Alternatively, press Ctrl + < (the physical Comma key with Ctrl, with Shift if needed) once to start, again to stop and transcribe, or Escape to cancel. The shortcut is inactive inside text fields.
+Open http://localhost:5173, hold the microphone button, speak a garment request and release. Compare the displayed transcript, listen to playback and try another command. Verify that typed input and fitting still work. The transcript is submitted to the stylist automatically (Issue #12). Alternatively, press Ctrl + < (the physical Comma key with Ctrl, with Shift if needed) once to start, again to stop and transcribe, or Escape to cancel. The shortcut is inactive inside text fields.
 
 ## Speech-to-transcript latency profile
 

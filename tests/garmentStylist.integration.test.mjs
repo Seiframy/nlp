@@ -28,7 +28,11 @@ globalThis.fetch = (path, options) => fetchRequest(new URL(path, origin), option
   assert.equal(dottedTee.garment.patternColor, '#23395b');
 
   assert.equal((await createGarmentFromPrompt('black pants')).garment, null);
-  assert.equal((await createGarmentFromPrompt('something nice')).garment, null);
+  assert.equal((await createGarmentFromPrompt('red or blue hoodie')).garment, null);
+
+  // V1 requirements: open-ended requests recommend one catalog garment.
+  assert.ok((await createGarmentFromPrompt('something nice')).garment);
+  assert.equal((await createGarmentFromPrompt('Give me something formal')).garment.silhouette, 'blazer');
 }
 
 // Every canonical silhouette can be delivered through the existing adapter.

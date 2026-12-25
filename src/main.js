@@ -80,6 +80,7 @@ class VirtualTryOnApp {
     this.viewAspect = 16 / 9;
     this.lastLandmarks = null;
     this.lostTrackingFrames = 0;
+    this.stylistRequest = 0;
 
     this.sim = new ClothSimulation();
     this.renderer = new ClothRenderer(this.dom.clothCanvas, this.sim);
@@ -96,7 +97,7 @@ class VirtualTryOnApp {
 
   async start() {
     this._bindEvents();
-    bindMicrophone();
+    bindMicrophone((text) => this._sendStylistMessage(text));
     this._renderCategories();
     this._renderGallery();
     this._selectGarment(this.activeGarment, true);
@@ -466,20 +467,28 @@ class VirtualTryOnApp {
     }
   }
 
+  /** Sends a typed or spoken request. Returns true when a garment was applied. */
   async _sendStylistMessage(description) {
     const prompt = description.trim();
-    if (!prompt) return;
+    if (!prompt) return false;
 
+    // A slower earlier reply must not replace the garment from a newer request.
+    const request = ++this.stylistRequest;
     this._appendStylistMessage(prompt, 'user');
     this.dom.stylistInput.value = '';
+    if (prompt.length > this.dom.stylistInput.maxLength) {
+      this._appendStylistMessage('That request is too long. Please describe one garment in a short sentence.', 'assistant');
+      return false;
+    }
     let result;
     try {
       result = await createGarmentFromPrompt(prompt);
     } catch (error) {
       console.error('Garment prompt parsing failed:', error);
       this._appendStylistMessage('I could not reach the Python stylist service. Check that the server is running and try again.', 'assistant');
-      return;
+      return false;
     }
+    if (request !== this.stylistRequest) return false;
     if (result.garment) {
       this.garments.unshift(result.garment);
       this.activeCategory = 'all';
@@ -488,6 +497,7 @@ class VirtualTryOnApp {
       this._selectGarment(result.garment, false);
     }
     this._appendStylistMessage(result.reply, 'assistant');
+    return Boolean(result.garment);
   }
 
   _appendStylistMessage(message, role) {

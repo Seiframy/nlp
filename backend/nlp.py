@@ -137,6 +137,8 @@ def parse_prompt(prompt):
             last_field = None
             joined = False
             negated_tokens.add(i)
+        elif word in {"with", "in"} and i and i - 1 in negated_tokens and words[i - 1] in {"not", "never"}:
+            pass  # "not in blue" still excludes blue.
         elif word in {"but", "instead", "rather", "however", "with", "in"} or any(p in word for p in ",.!?;"):
             negative = False
             last_field = None

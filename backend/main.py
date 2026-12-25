@@ -9,7 +9,7 @@ from pydantic import BaseModel, StringConstraints
 from typing import Annotated
 
 from . import speech
-from .garments import create_garment
+from .stylist import run_command
 
 
 class StylistRequest(BaseModel):
@@ -26,7 +26,7 @@ def health():
 
 @app.post("/api/stylist")
 def stylist(request: StylistRequest):
-    return create_garment(request.prompt)
+    return run_command(request.prompt)
 
 
 @app.post("/api/transcribe/prepare")

@@ -21,7 +21,7 @@ const DEFAULT_OPTIONS = {
 };
 
 // Gallery pictures of the catalog, made with RealGarment.portrait.
-const PORTRAITS = import.meta.glob('./garment3d/portraits/*.webp', { eager: true, query: '?inline', import: 'default' });
+const PORTRAITS = import.meta.glob('./garment3d/portraits/*.webp', { eager: true, import: 'default' });
 
 // Ready-made 3D models by garment type, in public/garments.
 const REAL_GARMENTS = {

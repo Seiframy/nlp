@@ -5,6 +5,8 @@ const proxy = {
 };
 
 export default defineConfig({
+  // Gallery pictures are small enough to travel inside the script.
+  build: { assetsInlineLimit: 24576 },
   server: { proxy },
   preview: { proxy },
 });

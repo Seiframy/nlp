@@ -1,0 +1,488 @@
+import * as THREE from 'three';
+import { GarmentCloth } from './garmentCloth.js';
+import { loadGarment } from './loadGarment.js';
+import { Tailor, mix } from './tailor.js';
+
+/** Small tiling normal map of brushed cotton. */
+function fleeceNormals() {
+  const n = 256;
+  const h = new Float32Array(n * n);
+  for (let k = 0; k < 9000; k++) {
+    let x = Math.random() * n;
+    let y = Math.random() * n;
+    const a = Math.random() * 6.3;
+    const lift = 0.3 + Math.random() * 0.7;
+    for (let s = 0; s < 9; s++) {
+      h[(Math.floor(y) & 255) * n + (Math.floor(x) & 255)] += lift * 0.35;
+      x += Math.cos(a + s * 0.15);
+      y += Math.sin(a + s * 0.15);
+    }
+  }
+  const canvas = Object.assign(document.createElement('canvas'), { width: n, height: n });
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(n, n);
+  const at = (x, y) => h[(y & 255) * n + (x & 255)];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const dx = (at(x - 1, y) - at(x + 1, y)) * 0.5;
+    const dy = (at(x, y - 1) - at(x, y + 1)) * 0.5;
+    const s = 127 / Math.hypot(dx, dy, 1);
+    image.data.set([128 + dx * s, 128 + dy * s, 128 + s, 255], (y * n + x) * 4);
+  }
+  context.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function followCloth(material, cloth, mapDetail) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uCloth = { value: cloth.texture };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform highp sampler2D uCloth;
+        attribute vec4 aPoint; attribute vec4 aShare; attribute float aLight; varying float vLight;`)
+      .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+        vLight = aLight;
+        vec3 moved = vec3(0.0);
+        for (int k = 0; k < 4; k++) {
+          int p = int(aPoint[k] + 0.5);
+          vec3 turn = texelFetch(uCloth, ivec2(p, 1), 0).xyz;
+          vec3 arm = transformed - texelFetch(uCloth, ivec2(p, 2), 0).xyz;
+          moved += aShare[k] * (texelFetch(uCloth, ivec2(p, 0), 0).xyz + cross(turn, arm));
+        }
+        transformed += moved;`)
+      .replace('#include <skinnormal_vertex>', `#include <skinnormal_vertex>
+        vec3 bend = vec3(0.0);
+        for (int k = 0; k < 4; k++) bend += aShare[k] * texelFetch(uCloth, ivec2(int(aPoint[k] + 0.5), 1), 0).xyz;
+        objectNormal = normalize(objectNormal + cross(bend, objectNormal));`);
+    if (mapDetail) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vLight;')
+        .replace('#include <opaque_fragment>', `float fold = mix(0.35, 1.0, smoothstep(0.0, 1.0, vLight));
+          outgoingLight *= fold * (gl_FrontFacing ? 1.0 : 0.55);
+          #include <opaque_fragment>`);
+    }
+  };
+}
+
+/** Fabric color with an optional print. */
+function fabricTile(base, pattern, patternColor) {
+  const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 128 });
+  const c = canvas.getContext('2d');
+  c.fillStyle = base;
+  c.fillRect(0, 0, 128, 128);
+  c.fillStyle = patternColor;
+  if (pattern === 'stripes') c.fillRect(0, 0, 32, 128);
+  if (pattern === 'checks') { c.fillRect(0, 0, 64, 64); c.fillRect(64, 64, 64, 64); }
+  if (pattern === 'dots') for (const [x, y] of [[32, 32], [96, 96]]) { c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill(); }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.setScalar(14);
+  texture.anisotropy = 8;
+  return texture;
+}
+
+// Where the pose tracker sees body points, compared with the joints of the model. Measured by
+// tracking rendered footage of the model itself.
+const SEEN = { shoulders: 0.934, torso: 1.066, arms: 1.04 };
+const EAR = [0, 1.593, -0.015];
+const EAR_WIDTH = 0.112;
+const FACE_PITCH = 0.318;
+// The same for the face mesh: cheek, cheek, forehead, chin, nose tip.
+const FACE = { sides: [234, 454], top: 10, chin: 152 };
+const CHEEKS = [0, 1.575, 0];
+const CHEEK_WIDTH = 0.135;
+const HAND_BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20], [0, 5], [5, 9], [9, 13], [13, 17], [0, 17]];
+const PALM = [[0, 1, 5], [0, 5, 9], [0, 9, 13], [0, 13, 17]];
+const vector = (p) => new THREE.Vector3(p.x, p.y, p.z);
+const clamp = THREE.MathUtils.clamp;
+
+/** Turns `from` onto `to` without adding twist. */
+function swing(from, to) {
+  return new THREE.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize());
+}
+
+/** A ready-made 3D garment that wears itself on the tracked person. */
+export class RealGarment {
+  static async load(url) {
+    return new RealGarment(await loadGarment(url));
+  }
+
+  constructor(model) {
+    const m = this.m = model;
+    this.cloth = new GarmentCloth(m);
+    this.group = new THREE.Group();
+    this.group.visible = false;
+    this.bones = m.bones.map((name) => {
+      const bone = new THREE.Bone();
+      bone.name = name;
+      bone.matrixAutoUpdate = bone.matrixWorldAutoUpdate = false;
+      return bone;
+    });
+    this.skeleton = new THREE.Skeleton(this.bones, m.bones.map(() => new THREE.Matrix4()));
+    this.matrices = new Float32Array(this.bones.length * 16);
+    this._buildGarment();
+    this._buildPerson();
+    this.tailor = new Tailor(m, this.cloth, this.garment.geometry, this.personMesh.geometry);
+    this.base = Object.fromEntries(Object.entries(m.base).map(([key, value]) => [key, Math.round(value * 2) / 2]));
+    this.sizes = { ...this.base };
+    this.person = { width: 1, torso: 1, arms: 1, head: 1 };
+    this.headSize = 1;
+    this.arms = { L: {}, R: {} };
+    this.fitKey = '';
+  }
+
+  _buildGarment() {
+    const { m, cloth } = this;
+    const geometry = new THREE.BufferGeometry();
+    const add = (name, array, size, normalized = false) => geometry.setAttribute(name, new THREE.BufferAttribute(array, size, normalized));
+    const position = new Float32Array(m.hp.length);
+    for (let i = 0; i < position.length; i++) position[i] = m.lo[i % 3] + (m.hp[i] / 65535) * (m.hi[i % 3] - m.lo[i % 3]);
+    add('position', position, 3);
+    add('normal', m.hn.slice(), 3, true);
+    add('uv', m.huv, 2);
+    add('skinIndex', m.hsi, 4);
+    add('skinWeight', m.hsw, 4, true);
+    add('aPoint', m.hc, 4);
+    add('aShare', m.hcw, 4, true);
+    add('aLight', m.hao.slice(), 1, true);
+    // Group triangles by material: fabric, ribbing, drawstring, metal.
+    const buckets = [[], [], [], []];
+    for (let i = 0; i < m.hidx.length; i += 3) buckets[m.hm[m.hidx[i]]].push(m.hidx[i], m.hidx[i + 1], m.hidx[i + 2]);
+    geometry.setIndex(new THREE.BufferAttribute(Uint32Array.from(buckets.flat()), 1));
+    let offset = 0;
+    buckets.forEach((bucket, i) => { geometry.addGroup(offset, bucket.length, i); offset += bucket.length; });
+
+    const nap = fleeceNormals();
+    nap.repeat.setScalar(9);
+    const rib = nap.clone();
+    rib.repeat.set(26, 5);
+    const fabric = (extra) => new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, roughness: 1, sheen: 0.22, sheenRoughness: 0.9, ...extra });
+    this.materials = [
+      fabric({ normalMap: nap, normalScale: new THREE.Vector2(0.5, 0.5) }),
+      fabric({ normalMap: rib, normalScale: new THREE.Vector2(0.9, 0.5) }),
+      fabric({ color: '#ece7dc' }),
+      new THREE.MeshPhysicalMaterial({ color: '#c9c7c2', metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide }),
+    ];
+    for (const material of this.materials) followCloth(material, cloth, true);
+    this.garment = this._addMesh(geometry, this.materials);
+    this.garment.castShadow = this.garment.receiveShadow = true;
+    this.garment.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+    followCloth(this.garment.customDepthMaterial, cloth, false);
+  }
+
+  /** The person's head, hands and hips. Invisible, they only hide fabric that is behind them. */
+  _buildPerson() {
+    const { m } = this;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(m.bp, 3));
+    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(m.bsi, 4));
+    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(m.bsw, 4, true));
+    const kept = [];
+    const palms = { L: [], R: [] };
+    const hand = { L: m.bones.indexOf('handL'), R: m.bones.indexOf('handR') };
+    const holds = (v, bone) => [0, 1, 2, 3].reduce((sum, k) => sum + (m.bsi[v * 4 + k] === bone ? m.bsw[v * 4 + k] : 0), 0) > 127;
+    for (let i = 0; i < m.bi.length; i += 3) {
+      const side = holds(m.bi[i], hand.L) ? 'L' : holds(m.bi[i], hand.R) ? 'R' : null;
+      if (side) {
+        palms[side].push(m.bi[i], m.bi[i + 1], m.bi[i + 2]);
+        continue;
+      }
+      // Legs move freely on camera, so only the part next to the hem is used.
+      if (m.bp[m.bi[i] * 3 + 1] > 0.8 || m.bm[m.bi[i]] === 0) kept.push(m.bi[i], m.bi[i + 1], m.bi[i + 2]);
+    }
+    geometry.setIndex(kept);
+    const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+    this.personMesh = this._addMesh(geometry, hidden);
+    this.personMesh.renderOrder = -2;
+    // Each hand is either the model's hand, or the tracked fingers when they are known.
+    const finger = new THREE.CapsuleGeometry(1, 1, 3, 8);
+    this.hands = Object.fromEntries(['L', 'R'].map((side) => {
+      const shape = new THREE.BufferGeometry();
+      for (const name of ['position', 'skinIndex', 'skinWeight']) shape.setAttribute(name, geometry.attributes[name]);
+      shape.setIndex(palms[side]);
+      const model = this._addMesh(shape, hidden);
+      const fingers = new THREE.InstancedMesh(finger, hidden, HAND_BONES.length);
+      const palm = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(63), 3)), hidden);
+      palm.geometry.setIndex(PALM.flat());
+      for (const mesh of [model, fingers, palm]) { mesh.renderOrder = -2; mesh.frustumCulled = false; }
+      this.group.add(fingers, palm);
+      return [side, { model, fingers, palm }];
+    }));
+  }
+
+  _addMesh(geometry, material) {
+    const mesh = new THREE.SkinnedMesh(geometry, material);
+    mesh.frustumCulled = false;
+    mesh.bindMode = THREE.DetachedBindMode;
+    mesh.bind(this.skeleton, new THREE.Matrix4());
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  setLook(garment) {
+    const { base, trim } = garment.palette;
+    const [fabric, rib] = this.materials;
+    fabric.map?.dispose();
+    fabric.map = fabricTile(base, garment.pattern, garment.patternColor ?? base);
+    rib.color.set(garment.pattern ? trim : base).multiplyScalar(0.9);
+    const shiny = garment.materialType === 'silk';
+    for (const material of [fabric, rib]) {
+      material.sheenColor.set(base).lerp(new THREE.Color('white'), 0.3);
+      material.roughness = shiny ? 0.5 : 1;
+      material.needsUpdate = true;
+    }
+  }
+
+  setWireframe(visible) {
+    for (const material of this.materials) material.wireframe = visible;
+  }
+
+  /** Starts over for a new person. */
+  reset() {
+    this.cloth.ready = false;
+    this.arms = { L: {}, R: {} };
+    this.headTurn = null;
+    this.headSize = 1;
+    this.fitKey = '';
+  }
+
+  /** Recuts the garment only when a size or the measured person really changed. */
+  _fit(measured, options) {
+    const { sizes, person } = this;
+    const near = (key, value) => { if (Math.abs(person[key] - value) > 0.015) person[key] = value; };
+    near('width', clamp(measured.shoulder / this.scale / this.shoulderSpan, 0.8, 1.25));
+    near('torso', clamp(measured.torso / this.scale / this.torsoLength, 0.8, 1.25));
+    near('arms', clamp(measured.arm / this.scale / this.armLength, 0.85, 1.2));
+    if (Math.abs(person.head - this.headSize) > 0.03) person.head = this.headSize;
+    const girth = options.sizeScale ?? 1;
+    const size = {
+      ...sizes, chest: sizes.chest * girth, waist: sizes.waist * girth, sleeveWidth: sizes.sleeveWidth * girth,
+      length: sizes.length * (options.lengthScale ?? 1),
+    };
+    const creases = clamp(((options.crinkleIntensity ?? 1) / 1.8) ** 2, 0, 1) * 0.8;
+    const key = JSON.stringify([size, person, creases]);
+    if (key === this.fitKey) return;
+    this.fitKey = key;
+    this.tailor.apply(size, { ...person }, creases);
+    this.bones.forEach((bone, i) => {
+      const [x, y, z] = this.tailor.joint[bone.name];
+      this.skeleton.boneInverses[i].makeTranslation(-x, -y, -z);
+    });
+  }
+
+  _place(name, position, turn) {
+    const bone = this.bones[this.m.bones.indexOf(name)];
+    bone.matrixWorld.compose(position, turn, new THREE.Vector3(1, 1, 1));
+  }
+
+  /** Poses the skeleton from the tracked body. The model's left is the side at the right of the screen. */
+  _pose(rig, landmarks, view, dt) {
+    const s = 1 / this.scale;
+    const at = (name) => new THREE.Vector3(...this.tailor.joint[name]);
+    const right = vector(rig.right).normalize();
+    const forward = vector(rig.forward).normalize();
+    const up = forward.clone().cross(right).normalize();
+    right.copy(up).cross(forward);
+    const torso = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward));
+    const shoulders = vector(rig.shMid).multiplyScalar(s);
+    const middle = at('uarmL').add(at('uarmR')).multiplyScalar(0.5);
+    const rigid = (name) => at(name).sub(middle).applyQuaternion(torso).add(shoulders);
+    for (const name of ['pelvis', 'spine', 'chest', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR']) this._place(name, rigid(name), torso);
+
+    for (const [side, tag] of [['L', 'R'], ['R', 'L']]) {
+      const joint = rigid(`uarm${side}`);
+      // Shrugs and arm raises move the shoulder a little inside the garment.
+      const seenShoulder = vector(rig[`sh${tag}`]).multiplyScalar(s).sub(shoulders).divideScalar(SEEN.shoulders).add(shoulders);
+      const shrug = seenShoulder.clone().sub(joint).clampLength(0, 0.05);
+      joint.add(shrug);
+      this._place(`clav${side}`, rigid(`clav${side}`).addScaledVector(shrug, 0.5), torso);
+      const elbowRest = at(`farm${side}`).sub(at(`uarm${side}`));
+      const handRest = at(`hand${side}`).sub(at(`farm${side}`));
+      const elbowPoint = vector(rig[`el${tag}`]).multiplyScalar(s);
+      const wristPoint = vector(rig[`wr${tag}`]).multiplyScalar(s);
+      // On screen the tag side holds the person's left hand when mirrored, and the right hand otherwise.
+      const hand = landmarks.hands?.[(tag === 'L') === view.mirrored ? 'left' : 'right'] ?? null;
+      if (hand) {
+        wristPoint.x = (view.mirrored ? 0.5 - hand[0].x : hand[0].x - 0.5) * 2 * view.aspect * s;
+        wristPoint.y = (0.5 - hand[0].y) * 2 * s;
+      }
+      const seen = [rig[`el${tag}`], rig[`wr${tag}`]].map((p) => Number.isFinite(p.v) && p.v > 0.4);
+      const memory = this.arms[side];
+      const upper = this._limb(elbowPoint.clone().sub(seenShoulder), elbowRest.length(), memory, 'upper', seen[0], dt);
+      const elbow = joint.clone().add(upper);
+      const fore = this._limb(wristPoint.sub(elbowPoint), handRest.length(), memory, 'fore', seen[0] && seen[1], dt);
+      const upperTurn = swing(elbowRest.clone().applyQuaternion(torso), upper).multiply(torso);
+      const foreTurn = swing(handRest.clone().applyQuaternion(upperTurn), fore).multiply(upperTurn);
+      this._place(`uarm${side}`, joint, upperTurn);
+      this._place(`farm${side}`, elbow, foreTurn);
+      const wrist = elbow.clone().add(fore);
+      this._place(`hand${side}`, wrist, foreTurn);
+      this._hand(side, hand, wrist, view);
+    }
+
+    const neck = rigid('neck');
+    const { turn, ears } = this._head(landmarks, view, torso, forward, dt);
+    this._place('neck', neck, torso.clone().slerp(turn, 0.4));
+    const head = at('head').sub(at('neck')).applyQuaternion(torso.clone().slerp(turn, 0.4)).add(neck);
+    if (ears) {
+      const earOffset = new THREE.Vector3(...(landmarks.face ? CHEEKS : EAR)).sub(new THREE.Vector3(...this.m.bind[this.m.bones.indexOf('head')])).multiplyScalar(this.person.head);
+      const wanted = ears.multiplyScalar(s).sub(earOffset.applyQuaternion(turn));
+      wanted.z = head.z;
+      this.headShift = (this.headShift ?? new THREE.Vector3()).lerp(wanted.sub(head).clampLength(0, 0.1), 1 - Math.exp(-dt * 18));
+    }
+    if (this.headShift) head.add(this.headShift);
+    this._place('head', head, turn);
+  }
+
+  /** Shapes the invisible hand from 21 tracked points, so fingers cover the fabric exactly. */
+  _hand(side, points, wrist, { aspect, mirrored }) {
+    const { model, fingers, palm } = this.hands[side];
+    model.visible = !points;
+    fingers.visible = palm.visible = Boolean(points);
+    if (!points) return;
+    const s = 1 / this.scale;
+    const [origin] = points;
+    const at = points.map((p) => new THREE.Vector3((mirrored ? 0.5 - p.x : p.x - 0.5) * 2 * aspect * s, (0.5 - p.y) * 2 * s, wrist.z + 0.012 - (p.z - origin.z) * 2 * aspect * s));
+    const place = new THREE.Object3D();
+    const span = at[0].distanceTo(at[9]) / 0.09;
+    HAND_BONES.forEach(([a, b], i) => {
+      const along = at[b].clone().sub(at[a]);
+      const length = Math.max(along.length(), 1e-4);
+      const thick = clamp(span, 0.7, 1.4) * (i < 16 ? 0.0095 : 0.013);
+      place.position.copy(at[a]).add(at[b]).multiplyScalar(0.5);
+      place.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.divideScalar(length));
+      place.scale.set(thick, Math.max(length / 2, thick), thick);
+      place.updateMatrix();
+      fingers.setMatrixAt(i, place.matrix);
+    });
+    fingers.instanceMatrix.needsUpdate = true;
+    at.forEach((p, i) => palm.geometry.attributes.position.setXYZ(i, p.x, p.y, p.z));
+    palm.geometry.attributes.position.needsUpdate = true;
+  }
+
+  /** Tracked depth is noisy, so it is corrected with the known length of the limb. */
+  _limb(direction, length, memory, key, seen, dt) {
+    const flat = Math.hypot(direction.x, direction.y);
+    const missing = Math.sqrt(Math.max(0, length * length - flat * flat));
+    direction.z = mix(direction.z, clamp(direction.z / 0.05, -1, 1) * missing, 0.6);
+    direction.clampLength(length * 0.85, length * 1.15);
+    const rate = 1 - Math.exp(-dt * (seen ? 30 : 6));
+    memory[key] = memory[key] ? memory[key].lerp(direction, rate).clampLength(length * 0.85, length * 1.15) : direction.clone();
+    return memory[key].clone();
+  }
+
+  _head(landmarks, { aspect, mirrored, shoulder }, torso, forward, dt) {
+    const [nose, leftEar, rightEar] = [0, 7, 8].map((i) => landmarks[i]);
+    const depth = Math.max(shoulder * 1.25, Math.max(aspect * 1.15, 1.15) * 0.42);
+    const world = (p) => new THREE.Vector3((mirrored ? 0.5 - p.x : p.x - 0.5) * 2 * aspect, (0.5 - p.y) * 2, -(p.z ?? 0) * depth);
+    if (landmarks.face) return this._face(landmarks.face, { aspect, mirrored }, torso, dt);
+    const visible = forward.z > 0.1 && [nose, leftEar, rightEar].every((p) => p && (p.visibility ?? 1) > 0.55);
+    let turn = torso;
+    let ears = null;
+    if (visible) {
+      const [n, l, r] = [world(nose), world(mirrored ? rightEar : leftEar), world(mirrored ? leftEar : rightEar)];
+      const across = l.clone().sub(r);
+      const middle = l.add(r).multiplyScalar(0.5);
+      if (across.length() > shoulder * 0.15) {
+        const width = across.length();
+        const x = across.normalize();
+        const z = n.sub(middle);
+        z.addScaledVector(x, -z.dot(x)).normalize().applyAxisAngle(x, -FACE_PITCH);
+        const y = z.clone().cross(x);
+        const face = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+        turn = torso.clone().slerp(face, Math.min(0.85, 0.9 / Math.max(torso.angleTo(face), 0.01)));
+        ears = middle;
+        if (z.z > 0.93) this.headSize = clamp(mix(this.headSize, width / this.scale / EAR_WIDTH, 0.03), 0.92, 1.25);
+      }
+    }
+    this.headTurn = this.headTurn ? this.headTurn.slerp(turn, 1 - Math.exp(-dt * 14)) : turn.clone();
+    return { turn: this.headTurn, ears };
+  }
+
+  /** Reads the head from the face mesh, whose depth is in the same unit as its width. */
+  _face(face, { aspect, mirrored }, torso, dt) {
+    const world = (i) => new THREE.Vector3((mirrored ? 0.5 - face[i].x : face[i].x - 0.5) * 2 * aspect, (0.5 - face[i].y) * 2, -face[i].z * 2 * aspect);
+    const [l, r] = (mirrored ? FACE.sides : [...FACE.sides].reverse()).map(world);
+    const across = l.clone().sub(r);
+    const width = across.length();
+    const x = across.normalize();
+    const y = world(FACE.top).sub(world(FACE.chin));
+    y.addScaledVector(x, -y.dot(x)).normalize();
+    const z = x.clone().cross(y);
+    const seen = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+    const turn = torso.clone().slerp(seen, Math.min(1, 1.2 / Math.max(torso.angleTo(seen), 0.01)));
+    if (z.z > 0.9) this.headSize = clamp(mix(this.headSize, width / this.scale / CHEEK_WIDTH, 0.03), 0.92, 1.25);
+    this.headTurn = this.headTurn ? this.headTurn.slerp(turn, 1 - Math.exp(-dt * 25)) : turn.clone();
+    return { turn: this.headTurn, ears: l.add(r).multiplyScalar(0.5) };
+  }
+
+  /** `measured` holds the person's shoulder width, torso height and arm length on screen. */
+  update(rig, landmarks, measured, { dt, aspect, mirrored, options = {} }) {
+    const bind = (name) => new THREE.Vector3(...this.m.bind[this.m.bones.indexOf(name)]);
+    this.torsoLength ??= (bind('uarmL').y - bind('thighL').y) * SEEN.torso;
+    this.shoulderSpan ??= bind('uarmL').x * 2 * SEEN.shoulders;
+    this.armLength ??= (bind('uarmL').distanceTo(bind('farmL')) + bind('farmL').distanceTo(bind('handL'))) * SEEN.arms;
+    this.scale = (measured.shoulder / this.shoulderSpan + measured.torso / this.torsoLength) / 2;
+    this._fit(measured, options);
+    this._pose(rig, landmarks, { aspect, mirrored, shoulder: measured.shoulder }, dt);
+    const matrix = new THREE.Matrix4();
+    this.bones.forEach((bone, i) => matrix.multiplyMatrices(bone.matrixWorld, this.skeleton.boneInverses[i]).toArray(this.matrices, i * 16));
+    this.cloth.step(this.matrices, clamp(dt, 1 / 120, 0.04), 1, options.windStrength ?? 0);
+    this.group.scale.setScalar(this.scale);
+    this.group.visible = true;
+  }
+
+  /** A still copy of the garment as it hangs now, for the 3D scan. */
+  capture() {
+    this.group.updateMatrixWorld(true);
+    const source = this.garment.geometry;
+    const { position, normal, aPoint, aShare } = source.attributes;
+    const count = position.count;
+    const points = new Float32Array(count * 3);
+    const normals = new Float32Array(count * 3);
+    const { data } = this.cloth.texture.image;
+    const n = this.cloth.n;
+    const v = new THREE.Vector3();
+    const bend = new THREE.Vector3();
+    const turned = new THREE.Vector3();
+    const { hsi, hsw } = this.m;
+    for (let i = 0; i < count; i++) {
+      this.garment.applyBoneTransform(i, v.fromBufferAttribute(position, i));
+      turned.set(0, 0, 0);
+      for (let k = 0; k < 4; k++) {
+        const w = hsw[i * 4 + k] / 255;
+        const b = hsi[i * 4 + k] * 16;
+        const [x, y, z] = [normal.getX(i), normal.getY(i), normal.getZ(i)];
+        turned.x += w * (this.matrices[b] * x + this.matrices[b + 4] * y + this.matrices[b + 8] * z);
+        turned.y += w * (this.matrices[b + 1] * x + this.matrices[b + 5] * y + this.matrices[b + 9] * z);
+        turned.z += w * (this.matrices[b + 2] * x + this.matrices[b + 6] * y + this.matrices[b + 10] * z);
+      }
+      const move = new THREE.Vector3();
+      bend.set(0, 0, 0);
+      for (let k = 0; k < 4; k++) {
+        const p = aPoint.getComponent(i, k);
+        const w = aShare.getComponent(i, k);
+        const read = (row) => new THREE.Vector3().fromArray(data, (row * n + p) * 4);
+        const turn = read(1);
+        move.addScaledVector(read(0).add(turn.clone().cross(v.clone().sub(read(2)))), w);
+        bend.addScaledVector(turn, w);
+      }
+      v.add(move).multiplyScalar(this.scale).toArray(points, i * 3);
+      turned.add(bend.cross(turned.clone())).normalize().toArray(normals, i * 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(points, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geometry.setAttribute('uv', source.attributes.uv.clone());
+    geometry.setIndex(source.index.clone());
+    const [fabric] = this.materials;
+    const material = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, roughness: fabric.roughness, map: fabric.map.clone() });
+    const group = new THREE.Group();
+    group.name = 'Saved virtual garment';
+    group.add(new THREE.Mesh(geometry, material));
+    return group;
+  }
+}

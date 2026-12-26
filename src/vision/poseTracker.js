@@ -1,12 +1,15 @@
-import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { FilesetResolver, HolisticLandmarker, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { PoseLandmarkSmoother } from './oneEuroFilter.js';
+
+// The networks return ten extra iris points that this model does not fill.
+const FACE_POINTS = 468;
 
 export class PoseTracker {
   constructor() {
     this.landmarker = null;
     this.smoother = new PoseLandmarkSmoother(33, {
       minCutoff: 1.5,
-      beta: 0.055,
+      beta: 12,
       dCutoff: 1.0,
     });
     this.lastTimestampMs = -1;
@@ -16,12 +19,41 @@ export class PoseTracker {
     this.scanMode = false;
     this.lastVideoTime = null;
     this.lastPose = null;
+    this.vision = null;
+    this.detailed = false;
+    this.detailedLandmarker = null;
+    const quick = { minCutoff: 2, beta: 12, dCutoff: 1.0 };
+    this.detailSmoothers = {
+      face: new PoseLandmarkSmoother(FACE_POINTS, quick), left: new PoseLandmarkSmoother(21, quick), right: new PoseLandmarkSmoother(21, quick),
+    };
+  }
+
+  /** Switches between 33 body points and 543 points that add the face and both hands. */
+  async setDetailed(enabled, onStatus) {
+    if (enabled && !this.detailedLandmarker) {
+      if (!this.vision) throw new Error('Body tracking is still loading');
+      onStatus?.('Loading detailed tracking…');
+      const create = (delegate) => HolisticLandmarker.createFromOptions(this.vision, {
+        baseOptions: { modelAssetPath: '/models/holistic_landmarker.task', delegate },
+        runningMode: 'VIDEO',
+        minPoseDetectionConfidence: 0.45,
+        minPosePresenceConfidence: 0.45,
+        minHandLandmarksConfidence: 0.5,
+      });
+      this.detailedLandmarker = await create(this.delegate).catch((error) => {
+        if (this.delegate === 'CPU') throw error;
+        console.warn('Detailed tracking falls back to CPU:', error);
+        return create('CPU');
+      });
+    }
+    this.detailed = enabled;
+    this.reset();
   }
 
   async init(onStatus) {
     if (this.ready) return;
     onStatus?.('Loading pose vision runtime...');
-    const vision = await FilesetResolver.forVisionTasks('/wasm');
+    const vision = this.vision = await FilesetResolver.forVisionTasks('/wasm');
 
     const createWithDelegate = async (delegate) =>
       PoseLandmarker.createFromOptions(vision, {
@@ -74,6 +106,12 @@ export class PoseTracker {
     const ts = Math.max(Math.floor(nowMs), this.lastTimestampMs + 1);
     this.lastTimestampMs = ts;
 
+    if (this.detailed && !this.scanMode) {
+      this.scanMask = null;
+      this.lastPose = this._detectDetailed(videoElement, ts);
+      return this.lastPose;
+    }
+
     const result = this.landmarker.detectForVideo(videoElement, ts);
     this.scanMask = null;
     try {
@@ -89,13 +127,37 @@ export class PoseTracker {
     }
   }
 
+  /** The body points as usual, with `face` and `hands` attached when they are visible. */
+  _detectDetailed(video, ts) {
+    const result = this.detailedLandmarker.detectForVideo(video, ts);
+    try {
+      if (!result.poseLandmarks?.[0]?.length) return null;
+      const pose = this.smoother.smooth(result.poseLandmarks[0], ts / 1000);
+      const part = (points, name, count) => {
+        if (!points?.[0]?.length) {
+          this.detailSmoothers[name].reset();
+          return null;
+        }
+        return this.detailSmoothers[name].smooth(points[0].slice(0, count), ts / 1000);
+      };
+      pose.face = part(result.faceLandmarks, 'face', FACE_POINTS);
+      pose.hands = { left: part(result.leftHandLandmarks, 'left', 21), right: part(result.rightHandLandmarks, 'right', 21) };
+      return pose;
+    } finally {
+      result.close?.();
+    }
+  }
+
   reset() {
     this.smoother.reset();
+    for (const smoother of Object.values(this.detailSmoothers)) smoother.reset();
     this.lastVideoTime = null;
     this.lastPose = null;
   }
 
   dispose() {
+    this.detailedLandmarker?.close();
+    this.detailedLandmarker = null;
     if (this.landmarker) {
       this.landmarker.close();
       this.landmarker = null;

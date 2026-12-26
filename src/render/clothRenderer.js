@@ -20,6 +20,8 @@ export class ClothRenderer {
     this.canvas = canvas;
     this.sim = simulation;
     this.aspect = 16 / 9;
+    this.real = null;
+    this.wireframe = false;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -204,6 +206,15 @@ export class ClothRenderer {
       return mesh;
     });
 
+    // Face and finger points of detailed tracking.
+    this.detailPoints = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({
+      color: 0x34d399, size: 3, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true,
+    }));
+    this.detailPoints.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(510 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.detailPoints.renderOrder = 13;
+    this.detailPoints.frustumCulled = false;
+    this.skeletonGroup.add(this.detailPoints);
+
     this.scene.add(this.skeletonGroup);
   }
 
@@ -216,6 +227,18 @@ export class ClothRenderer {
     this.camera.bottom = -1;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height, false);
+  }
+
+  /** Shows a ready-made 3D garment instead of the generated cloth, or null to go back. */
+  useRealGarment(real, garment) {
+    if (this.real && this.real !== real) this.scene.remove(this.real.group);
+    this.real = real;
+    if (!real) return;
+    this.scene.add(real.group);
+    real.setLook(garment);
+    real.setWireframe(this.wireframe);
+    this.clothMesh.visible = this.wireMesh.visible = false;
+    this.body.setVisible(false);
   }
 
   applyGarment(garment, textures) {
@@ -235,7 +258,12 @@ export class ClothRenderer {
   }
 
   setClothVisible(visible) {
+    if (this.real) {
+      if (!visible) this.real.group.visible = false;
+      return;
+    }
     this.clothMesh.visible = visible;
+    this.wireMesh.visible = visible && this.wireframe;
     if (!visible) this.body.setVisible(false);
   }
 
@@ -248,7 +276,7 @@ export class ClothRenderer {
       const x = (mirrored ? 0.5 - point.x : point.x - 0.5) * 2 * this.aspect;
       return { x, y: (0.5 - point.y) * 2, z: rig.hipMid.z };
     });
-    this.body.update(rig, size, this.sim.smoothedTorsoH, mirrored ? knees : knees.reverse(), this.sim.sleeveLength);
+    if (!this.real) this.body.update(rig, size, this.sim.smoothedTorsoH, mirrored ? knees : knees.reverse(), this.sim.sleeveLength);
 
     const { side, level, color } = this.light;
     const { x, y, z } = rig.hipMid;
@@ -266,7 +294,9 @@ export class ClothRenderer {
   }
 
   setWireframeVisible(visible) {
-    this.wireMesh.visible = visible;
+    this.wireframe = visible;
+    this.wireMesh.visible = visible && !this.real;
+    this.real?.setWireframe(visible);
   }
 
   setSkeletonVisible(visible) {
@@ -282,6 +312,12 @@ export class ClothRenderer {
       const wz = -(lm.z ?? 0) * 0.25 + 0.08;
       return [wx, wy, wz];
     };
+
+    const detail = [landmarks.face, landmarks.hands?.left, landmarks.hands?.right].filter(Boolean).flat();
+    const { position } = this.detailPoints.geometry.attributes;
+    detail.forEach((point, i) => position.setXYZ(i, ...toWorld(point)));
+    position.needsUpdate = true;
+    this.detailPoints.geometry.setDrawRange(0, detail.length);
 
     const posArr = this.skeletonLines.geometry.attributes.position.array;
     let ptr = 0;
@@ -333,6 +369,7 @@ export class ClothRenderer {
   }
 
   captureGarment() {
+    if (this.real) return this.real.capture();
     const group = new THREE.Group();
     group.name = 'Saved virtual garment';
     const geometry = this.geometry.clone();

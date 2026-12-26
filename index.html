@@ -91,6 +91,9 @@
             <button id="btn-mirror" class="icon-btn active" type="button" title="Mirror horizontal view">
               Mirror
             </button>
+            <button id="btn-detailed" class="icon-btn" type="button" aria-pressed="false" title="Track the face and fingers as well as the body">
+              Detailed tracking
+            </button>
             <button id="btn-skeleton" class="icon-btn" type="button" title="Toggle body tracking skeleton">
               Skeleton
             </button>
@@ -202,6 +205,7 @@
         <details class="physics-panel">
           <summary>Advanced fitting</summary>
           <div class="physics-content">
+          <div id="hoodie-sizes" class="hoodie-sizes" hidden></div>
           <div class="panel-title">
             <button id="btn-reset-physics" class="text-btn" type="button">Reset</button>
           </div>

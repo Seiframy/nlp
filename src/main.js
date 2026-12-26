@@ -8,6 +8,8 @@ import { DemoActor } from './vision/demoActor.js';
 import { KinectFittingController } from './vision/kinectControls.js';
 import { PoseTracker } from './vision/poseTracker.js';
 import { bindMicrophone } from './vision/microphone.js';
+import { RealGarment } from './garment3d/realGarment.js';
+import { SizePanel } from './garment3d/sizePanel.js';
 import { initRustPhysics } from './physics/rustPhysics.js';
 import { AvatarScan } from './avatar/avatarScan.js';
 
@@ -41,6 +43,7 @@ class VirtualTryOnApp {
       inputCustomGarment: document.getElementById('input-custom-garment'),
       btnFitting: document.getElementById('btn-fitting'),
       btnMirror: document.getElementById('btn-mirror'),
+      btnDetailed: document.getElementById('btn-detailed'),
       btnSkeleton: document.getElementById('btn-skeleton'),
       btnWireframe: document.getElementById('btn-wireframe'),
       btnSnapshot: document.getElementById('btn-snapshot'),
@@ -94,6 +97,12 @@ class VirtualTryOnApp {
       onStepGarment: (delta) => this._stepGarment(delta),
     });
     this.scan = new AvatarScan(this);
+    this.sizePanel = new SizePanel(document.getElementById('hoodie-sizes'));
+    this.sizePanel.onColor = (base) => {
+      this.activeGarment = { ...this.activeGarment, palette: { ...this.activeGarment.palette, base } };
+      this.renderer.real?.setLook(this.activeGarment);
+    };
+    this.realHoodie = null;
   }
 
   async start() {
@@ -107,6 +116,13 @@ class VirtualTryOnApp {
     this.resizeObserver = new ResizeObserver(() => this._handleResize());
     this.resizeObserver.observe(this.dom.viewportFrame);
 
+    // Hoodies use a ready-made 3D model. The generated one stands in while it loads.
+    RealGarment.load('/garments/hoodie.garment').then((hoodie) => {
+      this.realHoodie = hoodie;
+      this.sizePanel.attach(hoodie);
+      this._selectGarment(this.activeGarment);
+    }).catch((error) => console.error('3D hoodie failed to load:', error));
+
     // Start pose model initialization and camera acquisition in parallel
     const trackerPromise = this.poseTracker
       .init((msg) => this._setStatus(msg))
@@ -117,6 +133,7 @@ class VirtualTryOnApp {
 
     await this._startCamera();
     await trackerPromise;
+    if (this.poseTracker.ready) await this._setDetailedTracking(true);
 
     this._animate();
   }
@@ -188,6 +205,8 @@ class VirtualTryOnApp {
       this.sim.initialized = false;
     });
 
+    this.dom.btnDetailed.addEventListener('click', () => this._setDetailedTracking(!this.poseTracker.detailed));
+
     this.dom.btnSkeleton.addEventListener('click', () => {
       this.showSkeleton = !this.showSkeleton;
       this.dom.btnSkeleton.classList.toggle('active', this.showSkeleton);
@@ -252,6 +271,28 @@ class VirtualTryOnApp {
     const idx = this.garments.findIndex((g) => g.id === this.activeGarment.id);
     const nextIdx = (idx + delta + this.garments.length) % this.garments.length;
     this._selectGarment(this.garments[nextIdx], false);
+  }
+
+  async _setDetailedTracking(enabled) {
+    const button = this.dom.btnDetailed;
+    const status = this.dom.statusText.textContent;
+    button.disabled = true;
+    try {
+      await this.poseTracker.setDetailed(enabled, (message) => this._setStatus(message));
+      this._setStatus(status);
+    } catch (error) {
+      console.error('Detailed tracking failed:', error);
+      this._setStatus('Detailed tracking is unavailable, using body points only');
+    }
+    button.disabled = false;
+    button.classList.toggle('active', this.poseTracker.detailed);
+    button.setAttribute('aria-pressed', String(this.poseTracker.detailed));
+  }
+
+  /** How many points the tracker is following right now. */
+  _pointCount(landmarks) {
+    const { face, hands } = landmarks;
+    return landmarks.length + (face?.length ?? 0) + (hands?.left?.length ?? 0) + (hands?.right?.length ?? 0);
   }
 
   _stopMediaStream() {
@@ -458,6 +499,10 @@ class VirtualTryOnApp {
     const textures = getGarmentTextures(garment);
     this.sim.setMesh(textures.mesh);
     this.renderer.applyGarment(garment, textures);
+    const real = garment.silhouette === 'hoodie' ? this.realHoodie : null;
+    this.renderer.useRealGarment(real, garment);
+    real?.reset();
+    this.sizePanel.box.hidden = !real;
     if (snap) {
       this.sim.initialized = false;
     }
@@ -542,11 +587,18 @@ class VirtualTryOnApp {
       offsetY = (1 - scaleY) * 0.5;
     }
 
-    return landmarks.map((lm) => ({
+    const map = (points) => points && points.map((lm) => ({
       ...lm,
       x: lm.x * scaleX + offsetX,
       y: lm.y * scaleY + offsetY,
+      z: lm.z,
     }));
+    const mapped = map(landmarks);
+    // Face and hand depth uses the same unit as x, so it needs the same crop.
+    const detail = (points) => map(points)?.map((lm) => ({ ...lm, z: lm.z * scaleX })) ?? null;
+    if (landmarks.face !== undefined) mapped.face = detail(landmarks.face);
+    if (landmarks.hands) mapped.hands = { left: detail(landmarks.hands.left), right: detail(landmarks.hands.right) };
+    return mapped;
   }
 
   _animate() {
@@ -607,7 +659,7 @@ class VirtualTryOnApp {
     let rig = null;
     if (activeLandmarks) {
       this.renderer.setClothVisible(true);
-      rig = this.sim.step(activeLandmarks, this.activeGarment, {
+      rig = this.renderer.real ? this._stepRealGarment(activeLandmarks, dt, viewAspect) : this.sim.step(activeLandmarks, this.activeGarment, {
         dt,
         aspect: viewAspect,
         mirrored: this.mirrored,
@@ -627,7 +679,7 @@ class VirtualTryOnApp {
       const total = this.fpsSamples.reduce((sum, sample) => sum + sample, 0);
       const avgFps = total ? Math.round(this.fpsSamples.length / total) : 0;
       this.dom.trackingLabel.textContent = locked
-        ? `Tracking · ${avgFps} FPS`
+        ? `Tracking ${this._pointCount(activeLandmarks)} points · ${avgFps} FPS`
         : this.mode === 'camera' ? 'Step into frame' : 'Loading pose…';
     }
 
@@ -652,6 +704,22 @@ class VirtualTryOnApp {
         mask: this.poseTracker.scanMask,
       });
     }
+  }
+
+  /** Moves the ready-made garment with the person. */
+  _stepRealGarment(landmarks, dt, aspect) {
+    const { sim } = this;
+    const rig = ClothSimulation.extractBodyRig(landmarks, aspect, this.mirrored, sim.refState);
+    if (!rig) return null;
+    sim.measure(rig, dt);
+    sim.bodyDepth = sim.smoothedShoulderW * 0.57;
+    // A new person or a flipped image starts from a fresh shape.
+    if (!sim.initialized) this.renderer.real.reset();
+    sim.initialized = true;
+    this.renderer.real.update(rig, landmarks, {
+      shoulder: sim.smoothedShoulderW, torso: sim.smoothedTorsoH, arm: sim.smoothedArm,
+    }, { dt, aspect, mirrored: this.mirrored, options: this.userOptions });
+    return rig;
   }
 
   _captureSnapshot() {

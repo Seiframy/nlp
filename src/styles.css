@@ -959,3 +959,17 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 @media (prefers-reduced-motion: reduce) {
   button, .garment-card { transition: none; }
 }
+
+/* Live sizes of the 3D hoodie */
+.hoodie-sizes { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.hoodie-sizes[hidden] { display: none; }
+.hoodie-sizes .panel-title { justify-content: space-between; }
+.size-grades { display: flex; gap: 6px; }
+.size-grades button { flex: 1; }
+.size-list { display: flex; flex-direction: column; gap: 10px; }
+.size-fit { margin: 0; white-space: pre-line; }
+.size-credit { margin: 0; font-size: 12px; opacity: 0.75; }
+.size-colors { display: flex; gap: 8px; }
+.size-colors button { flex: 1; height: 32px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+
+.size-grades button { justify-content: center; text-align: center; }

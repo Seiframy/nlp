@@ -59,30 +59,105 @@ function followCloth(material, cloth, mapDetail) {
     if (mapDetail) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vLight;')
-        .replace('#include <opaque_fragment>', `float fold = mix(0.35, 1.0, smoothstep(0.0, 1.0, vLight));
-          outgoingLight *= fold * (gl_FrontFacing ? 1.0 : 0.55);
+        .replace('#include <opaque_fragment>', `float fold = mix(0.42, 1.0, smoothstep(0.0, 1.0, vLight));
+          outgoingLight *= fold * (gl_FrontFacing ? 1.0 : 0.75);
           #include <opaque_fragment>`);
     }
   };
 }
 
-/** Fabric color with an optional print. */
-function fabricTile(base, pattern, patternColor) {
-  const canvas = Object.assign(document.createElement('canvas'), { width: 128, height: 128 });
+const PRINT_SIZE = 0.056;
+
+/** Repeating fabric color with an optional print. `scale` is texture units per meter. */
+function fabricTile(garment, look, scale) {
+  const { base, accent, trim } = garment.palette;
+  const pattern = garment.pattern ?? (look === 'floral' ? 'floral' : null);
+  const size = pattern === 'floral' ? 512 : 128;
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const c = canvas.getContext('2d');
   c.fillStyle = base;
-  c.fillRect(0, 0, 128, 128);
-  c.fillStyle = patternColor;
+  c.fillRect(0, 0, size, size);
+  c.fillStyle = garment.patternColor ?? base;
   if (pattern === 'stripes') c.fillRect(0, 0, 32, 128);
   if (pattern === 'checks') { c.fillRect(0, 0, 64, 64); c.fillRect(64, 64, 64, 64); }
   if (pattern === 'dots') for (const [x, y] of [[32, 32], [96, 96]]) { c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill(); }
+  if (pattern === 'floral') {
+    const flower = (x, y, r, turn, petals, heart) => {
+      for (let i = 0; i < 5; i++) {
+        const a = turn + (i * Math.PI * 2) / 5;
+        c.fillStyle = petals;
+        c.beginPath();
+        c.ellipse(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.55, r * 0.38, a, 0, 7);
+        c.fill();
+      }
+      c.fillStyle = heart;
+      c.beginPath();
+      c.arc(x, y, r * 0.26, 0, 7);
+      c.fill();
+    };
+    for (const [x, y, r, turn] of [[110, 120, 62, 0.2], [360, 90, 44, 1.1], [250, 270, 70, 0.7], [440, 330, 52, 2], [90, 400, 50, 1.6], [320, 440, 40, 0.4]]) {
+      flower(x, y, r, turn, r > 50 ? accent : trim, r > 50 ? trim : accent);
+    }
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.setScalar(14);
+  texture.repeat.setScalar(1 / (scale * (pattern === 'floral' ? PRINT_SIZE * 4 : PRINT_SIZE)));
   texture.anisotropy = 8;
   return texture;
 }
+
+/** A sunset badge for the chest, drawn in a square of the given size. */
+function chestPrint(c, size, { secondary, accent, base }) {
+  c.fillStyle = secondary;
+  c.beginPath();
+  c.roundRect(-size / 2, -size / 2, size, size, size * 0.08);
+  c.fill();
+  c.fillStyle = accent;
+  c.beginPath();
+  c.arc(0, -size * 0.06, size * 0.27, 0, 7);
+  c.fill();
+  c.fillStyle = secondary;
+  for (let i = 0; i < 4; i++) c.fillRect(-size * 0.3, size * i * 0.055, size * 0.6, size * (0.012 + i * 0.006));
+  c.fillStyle = base;
+  c.font = `700 ${size * 0.13}px 'Space Grotesk', sans-serif`;
+  c.textAlign = 'center';
+  c.fillText('ATELIER', 0, size * 0.38);
+}
+
+/** The same fabric laid over a garment that has its own stitching, folds and buttons, or a print. */
+function detailedFabric(garment, look, scale, detail, print) {
+  const size = detail?.width ?? 2048;
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const c = canvas.getContext('2d');
+  const tile = fabricTile(garment, look, scale);
+  const cell = size / tile.repeat.x;
+  const fill = c.createPattern(tile.image, 'repeat');
+  fill.setTransform(new DOMMatrix().scale(cell / tile.image.width));
+  tile.dispose();
+  c.fillStyle = fill;
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  if (print) {
+    const [center, across, up] = print;
+    // One unit becomes a millimeter on the chest, with y pointing down.
+    c.setTransform(across[0] * size, -across[1] * size, -up[0] * size, up[1] * size, center[0] * size, (1 - center[1]) * size);
+    c.scale(1 / 1000, 1 / 1000);
+    chestPrint(c, 210, garment.palette);
+    c.resetTransform();
+  }
+  if (detail) {
+    c.globalCompositeOperation = 'multiply';
+    c.drawImage(detail, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+// Plain cloth is stored at this gray level, so stitching and highlights can be darker or lighter.
+const DETAIL_GRAY = 185;
 
 // Where the pose tracker sees body points, compared with the joints of the model. Measured by
 // tracking rendered footage of the model itself.
@@ -131,6 +206,7 @@ export class RealGarment {
     this.person = { width: 1, torso: 1, arms: 1, head: 1 };
     this.headSize = 1;
     this.arms = { L: {}, R: {} };
+    this.legs = { L: {}, R: {} };
     this.fitKey = '';
   }
 
@@ -148,23 +224,34 @@ export class RealGarment {
     add('aPoint', m.hc, 4);
     add('aShare', m.hcw, 4, true);
     add('aLight', m.hao.slice(), 1, true);
-    // Group triangles by material: fabric, ribbing, drawstring, metal.
-    const buckets = [[], [], [], []];
+    // Group triangles by material: fabric, ribbing, string or button, metal, sleeve.
+    const buckets = [[], [], [], [], []];
     for (let i = 0; i < m.hidx.length; i += 3) buckets[m.hm[m.hidx[i]]].push(m.hidx[i], m.hidx[i + 1], m.hidx[i + 2]);
     geometry.setIndex(new THREE.BufferAttribute(Uint32Array.from(buckets.flat()), 1));
     let offset = 0;
     buckets.forEach((bucket, i) => { geometry.addGroup(offset, bucket.length, i); offset += bucket.length; });
 
     const nap = fleeceNormals();
-    nap.repeat.setScalar(9);
+    nap.repeat.setScalar(10.7 / m.uvPerMeter);
     const rib = nap.clone();
-    rib.repeat.set(26, 5);
+    rib.repeat.set(31 / m.uvPerMeter, 6 / m.uvPerMeter);
+    let surface = nap;
+    if (m.bump) {
+      surface = new THREE.CanvasTexture(m.bump);
+      surface.flipY = false;
+      surface.wrapS = surface.wrapT = THREE.RepeatWrapping;
+      surface.anisotropy = 8;
+      // Image bitmaps ignore flipY, so the texture is turned through its coordinates.
+      surface.repeat.y = -1;
+      surface.offset.y = 1;
+    }
     const fabric = (extra) => new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide, roughness: 1, sheen: 0.22, sheenRoughness: 0.9, ...extra });
     this.materials = [
-      fabric({ normalMap: nap, normalScale: new THREE.Vector2(0.5, 0.5) }),
+      fabric({ normalMap: surface, normalScale: new THREE.Vector2(0.5, 0.5) }),
       fabric({ normalMap: rib, normalScale: new THREE.Vector2(0.9, 0.5) }),
       fabric({ color: '#ece7dc' }),
       new THREE.MeshPhysicalMaterial({ color: '#c9c7c2', metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide }),
+      fabric({ normalMap: nap, normalScale: new THREE.Vector2(0.4, 0.4) }),
     ];
     for (const material of this.materials) followCloth(material, cloth, true);
     this.garment = this._addMesh(geometry, this.materials);
@@ -190,8 +277,10 @@ export class RealGarment {
         palms[side].push(m.bi[i], m.bi[i + 1], m.bi[i + 2]);
         continue;
       }
-      // Legs move freely on camera, so only the part next to the hem is used.
-      if (m.bp[m.bi[i] * 3 + 1] > 0.8 || m.bm[m.bi[i]] === 0) kept.push(m.bi[i], m.bi[i + 1], m.bi[i + 2]);
+      // Legs only hide the inside of the hem. Under an open front they also cover the lining.
+      const y = m.bp[m.bi[i] * 3 + 1] - m.cut.hem;
+      const leg = (m.cut.skirt || y > -0.14) && (m.cut.open || y < 0.12);
+      if (leg || m.bm[m.bi[i]] === 0) kept.push(m.bi[i], m.bi[i + 1], m.bi[i + 2]);
     }
     geometry.setIndex(kept);
     const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
@@ -223,15 +312,22 @@ export class RealGarment {
   }
 
   setLook(garment) {
-    const { base, trim } = garment.palette;
-    const [fabric, rib] = this.materials;
+    const { m } = this;
+    const { base, secondary, trim } = garment.palette;
+    const [fabric, rib, string, , sleeve] = this.materials;
     fabric.map?.dispose();
-    fabric.map = fabricTile(base, garment.pattern, garment.patternColor ?? base);
-    rib.color.set(garment.pattern ? trim : base).multiplyScalar(0.9);
+    const print = garment.graphic ? m.print : null;
+    fabric.map = m.detail || print ? detailedFabric(garment, m.look, m.uvPerMeter, m.detail, print) : fabricTile(garment, m.look, m.uvPerMeter);
+    fabric.color.setScalar(m.detail ? (255 / DETAIL_GRAY) ** 2.2 : 1);
+    const varsity = m.look === 'varsity';
+    rib.color.set(varsity || garment.pattern ? trim ?? base : base).multiplyScalar(0.9);
+    string.color.set(m.look === 'plain' ? trim ?? base : '#ece7dc');
+    sleeve.color.set(varsity ? secondary : base);
     const shiny = garment.materialType === 'silk';
-    for (const material of [fabric, rib]) {
-      material.sheenColor.set(base).lerp(new THREE.Color('white'), 0.3);
-      material.roughness = shiny ? 0.5 : 1;
+    for (const [material, color] of [[fabric, base], [rib, rib.color], [sleeve, sleeve.color]]) {
+      material.sheenColor.set(color).lerp(new THREE.Color('white'), 0.3);
+      material.roughness = shiny ? 0.42 : 1;
+      material.sheen = shiny ? 0.6 : 0.22;
       material.needsUpdate = true;
     }
   }
@@ -244,6 +340,7 @@ export class RealGarment {
   reset() {
     this.cloth.ready = false;
     this.arms = { L: {}, R: {} };
+    this.legs = { L: {}, R: {} };
     this.headTurn = null;
     this.headSize = 1;
     this.fitKey = '';
@@ -259,10 +356,13 @@ export class RealGarment {
     if (Math.abs(person.head - this.headSize) > 0.03) person.head = this.headSize;
     const girth = options.sizeScale ?? 1;
     const size = {
-      ...sizes, chest: sizes.chest * girth, waist: sizes.waist * girth, sleeveWidth: sizes.sleeveWidth * girth,
+      ...sizes, chest: sizes.chest * girth, waist: sizes.waist * girth, sleeveWidth: (sizes.sleeveWidth ?? 0) * girth,
       length: sizes.length * (options.lengthScale ?? 1),
     };
-    const creases = clamp(((options.crinkleIntensity ?? 1) / 1.8) ** 2, 0, 1) * 0.8;
+    const crinkle = options.crinkleIntensity ?? 1;
+    const creases = clamp((crinkle / 1.8) ** 2, 0, 1) * 0.8;
+    // Folds that are part of the surface image become deeper or flatter.
+    if (this.m.bump) this.materials[0].normalScale.setScalar(0.9 * crinkle);
     const key = JSON.stringify([size, person, creases]);
     if (key === this.fitKey) return;
     this.fitKey = key;
@@ -290,7 +390,8 @@ export class RealGarment {
     const shoulders = vector(rig.shMid).multiplyScalar(s);
     const middle = at('uarmL').add(at('uarmR')).multiplyScalar(0.5);
     const rigid = (name) => at(name).sub(middle).applyQuaternion(torso).add(shoulders);
-    for (const name of ['pelvis', 'spine', 'chest', 'thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR']) this._place(name, rigid(name), torso);
+    for (const name of ['pelvis', 'spine', 'chest']) this._place(name, rigid(name), torso);
+    this._legs(landmarks, view, torso, rigid, at, dt);
 
     for (const [side, tag] of [['L', 'R'], ['R', 'L']]) {
       const joint = rigid(`uarm${side}`);
@@ -335,6 +436,34 @@ export class RealGarment {
     }
     if (this.headShift) head.add(this.headShift);
     this._place('head', head, turn);
+  }
+
+  /** Legs follow the tracked knees and ankles, or hang straight when they are out of the picture. */
+  _legs(landmarks, { aspect, mirrored, shoulder }, torso, rigid, at, dt) {
+    const depth = Math.max(shoulder * 1.25, Math.max(aspect * 1.15, 1.15) * 0.42);
+    const s = 1 / this.scale;
+    const point = (i) => {
+      const p = landmarks[i];
+      if (!p || (p.visibility ?? 1) < 0.5) return null;
+      return new THREE.Vector3((mirrored ? 0.5 - p.x : p.x - 0.5) * 2 * aspect, (0.5 - p.y) * 2, -(p.z ?? 0) * depth).multiplyScalar(s);
+    };
+    for (const side of ['L', 'R']) {
+      // The model's left leg is at the right of the screen.
+      const first = (side === 'L') === mirrored ? 24 : 23;
+      const [hip, knee, ankle] = [first, first + 2, first + 4].map(point);
+      const thighRest = at(`shin${side}`).sub(at(`thigh${side}`));
+      const shinRest = at(`foot${side}`).sub(at(`shin${side}`));
+      const memory = this.legs[side];
+      const joint = rigid(`thigh${side}`);
+      const straight = (rest) => rest.clone().applyQuaternion(torso);
+      const upper = this._limb(hip && knee ? knee.clone().sub(hip) : straight(thighRest), thighRest.length(), memory, 'upper', Boolean(hip && knee), dt);
+      const lower = this._limb(knee && ankle ? ankle.sub(knee) : upper.clone(), shinRest.length(), memory, 'fore', Boolean(knee && ankle), dt);
+      const thighTurn = swing(straight(thighRest), upper).multiply(torso);
+      const shinTurn = swing(shinRest.clone().applyQuaternion(thighTurn), lower).multiply(thighTurn);
+      this._place(`thigh${side}`, joint, thighTurn);
+      this._place(`shin${side}`, joint.clone().add(upper), shinTurn);
+      this._place(`foot${side}`, joint.clone().add(upper).add(lower), shinTurn);
+    }
   }
 
   /** Shapes the invisible hand from 21 tracked points, so fingers cover the fabric exactly. */
@@ -433,6 +562,69 @@ export class RealGarment {
     this.cloth.step(this.matrices, clamp(dt, 1 / 120, 0.04), 1, options.windStrength ?? 0);
     this.group.scale.setScalar(this.scale);
     this.group.visible = true;
+  }
+
+  /** Draws the garment on nobody, for the gallery. Returns an image address. */
+  portrait(renderer, scene, size = 256) {
+    const { group } = this;
+    const saved = { parent: group.parent, scale: group.scale.x, visible: group.visible, hidden: this.personMesh.visible };
+    const stage = new THREE.Scene();
+    stage.environment = scene.environment;
+    stage.environmentIntensity = 0.45;
+    const light = new THREE.DirectionalLight('#ffffff', 1.5);
+    light.position.set(-1.5, 2.5, 2);
+    stage.add(light, group);
+    if (!this.tailor.joint) this.tailor.apply(this.base, { width: 1, torso: 1, arms: 1, head: 1 }, 0.25);
+    const bones = this.bones.map((bone) => bone.matrixWorld.clone());
+    const inverses = this.skeleton.boneInverses.map((matrix) => matrix.clone());
+    this.bones.forEach((bone, i) => { bone.matrixWorld.identity(); this.skeleton.boneInverses[i].identity(); });
+    const { image } = this.cloth.texture;
+    const moved = image.data.slice();
+    image.data.fill(0);
+    this.cloth.texture.needsUpdate = true;
+    group.scale.setScalar(1);
+    group.visible = true;
+    this.personMesh.visible = false;
+    for (const hand of Object.values(this.hands)) for (const part of Object.values(hand)) part.visible = false;
+    const top = this.m.hi[1] + 0.03;
+    const bottom = this.m.cut.hem - 0.04;
+    const half = Math.max((top - bottom) / 2, 0.33);
+    const middle = (top + bottom) / 2;
+    const camera = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 6);
+    camera.position.set(0.5, middle + 0.12, 2.5);
+    camera.lookAt(0, middle, -0.04);
+    const target = new THREE.WebGLRenderTarget(size, size, { samples: 4, colorSpace: THREE.SRGBColorSpace });
+    const clear = renderer.getClearAlpha();
+    renderer.setClearAlpha(0);
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(stage, camera);
+    const pixels = new Uint8Array(size * size * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+    renderer.setRenderTarget(null);
+    renderer.setClearAlpha(clear);
+    target.dispose();
+    const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+    const context = canvas.getContext('2d');
+    const picture = context.createImageData(size, size);
+    // The render target has premultiplied edges, bottom row first.
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const from = ((size - 1 - y) * size + x) * 4;
+      const to = (y * size + x) * 4;
+      const alpha = pixels[from + 3] / 255;
+      for (let k = 0; k < 3; k++) picture.data[to + k] = alpha ? pixels[from + k] / alpha : 0;
+      picture.data[to + 3] = pixels[from + 3];
+    }
+    context.putImageData(picture, 0, 0);
+    this.bones.forEach((bone, i) => { bone.matrixWorld.copy(bones[i]); this.skeleton.boneInverses[i].copy(inverses[i]); });
+    image.data.set(moved);
+    this.cloth.texture.needsUpdate = true;
+    this.personMesh.visible = saved.hidden;
+    group.scale.setScalar(saved.scale);
+    group.visible = saved.visible;
+    if (saved.parent) saved.parent.add(group);
+    else stage.remove(group);
+    return canvas.toDataURL('image/webp', 0.9);
   }
 
   /** A still copy of the garment as it hangs now, for the 3D scan. */

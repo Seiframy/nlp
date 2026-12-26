@@ -24,6 +24,7 @@
   "GARMENT_CATALOG": [
     {
       "id": "cyber-tee",
+      "graphic": true,
       "name": "Atelier Graphic Tee",
       "category": "tops",
       "subtitle": "Heavyweight 280gsm Combed Cotton",

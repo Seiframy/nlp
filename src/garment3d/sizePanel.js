@@ -1,4 +1,4 @@
-const HOODIE = [
+const GARMENT = [
   ['chest', 'Chest', -16, 30], ['waist', 'Waist and hem', -16, 30], ['length', 'Body length', -5, 12],
   ['sleeve', 'Sleeve length', -5, 6], ['sleeveWidth', 'Sleeve width', -3, 6],
 ];
@@ -25,10 +25,25 @@ export class SizePanel {
     this.rows = {};
   }
 
-  attach(garment) {
+  _fields() {
+    const { cut } = this.garment.m;
+    const garment = GARMENT.filter(([name]) => cut.sleeves || !name.startsWith('sleeve'))
+      .map((field) => (cut.skirt && field[0] === 'length' ? ['length', 'Dress length', -25, 15] : field));
+    return [...garment, ...PERSON];
+  }
+
+  /** Shows the measurements of one garment. The person's own measurements carry over. */
+  attach(garment, name) {
+    if (this.garment === garment) return;
+    const body = this.garment?.sizes;
     this.garment = garment;
+    if (body) Object.assign(garment.sizes, { bodyChest: body.bodyChest, bodyWaist: body.bodyWaist });
     const { base } = garment;
-    for (const [name, label, less, more] of [...HOODIE, ...PERSON]) {
+    this.rows = {};
+    for (const part of ['.size-list', '.size-grades', '.size-colors']) this.box.querySelector(part).replaceChildren();
+    this.box.querySelector('strong').textContent = `${name} size`;
+    this.box.querySelector('.size-credit').hidden = !['hoodie', 'varsity'].includes(garment.kind);
+    for (const [name, label, less, more] of this._fields()) {
       const row = document.createElement('label');
       row.className = 'slider-row';
       row.innerHTML = `<span class="slider-label"><span>${label}</span><output></output></span><input type="range" step="0.5">`;
@@ -55,12 +70,12 @@ export class SizePanel {
       button.addEventListener('click', () => this.onColor?.(color));
       this.box.querySelector('.size-colors').append(button);
     }
-    this.box.querySelector('.text-btn').addEventListener('click', () => this.set(base));
+    this.box.querySelector('.text-btn').onclick = () => this.set(base);
     this.set({});
   }
 
   _grade(grade) {
-    return Object.fromEntries(Object.entries(STEP).map(([key, step]) => [key, this.garment.base[key] + step * GRADES[grade]]));
+    return Object.fromEntries(Object.entries(STEP).filter(([key]) => key in this.garment.base).map(([key, step]) => [key, this.garment.base[key] + step * GRADES[grade]]));
   }
 
   set(changes) {

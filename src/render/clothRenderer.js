@@ -241,6 +241,10 @@ export class ClothRenderer {
     this.body.setVisible(false);
   }
 
+  portrait(real) {
+    return real.portrait(this.renderer, this.scene);
+  }
+
   applyGarment(garment, textures) {
     this._loadGeometry();
     const { physics } = garment;

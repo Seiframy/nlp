@@ -960,10 +960,10 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
   button, .garment-card { transition: none; }
 }
 
-/* Live sizes of the 3D hoodie */
-.hoodie-sizes { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.hoodie-sizes[hidden] { display: none; }
-.hoodie-sizes .panel-title { justify-content: space-between; }
+/* Live sizes of 3D garments */
+.garment-sizes { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.garment-sizes[hidden] { display: none; }
+.garment-sizes .panel-title { justify-content: space-between; }
 .size-grades { display: flex; gap: 6px; }
 .size-grades button { flex: 1; }
 .size-list { display: flex; flex-direction: column; gap: 10px; }

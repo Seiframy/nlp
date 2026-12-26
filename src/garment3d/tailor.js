@@ -2,7 +2,7 @@ export const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) /
 export const mix = (a, b, t) => a + (b - a) * t;
 const AXIS_Z = -0.045;
 
-/** Resizes the hoodie and the person. All girths and lengths are in centimeters. */
+/** Resizes a garment and the person. All girths and lengths are in centimeters. */
 export class Tailor {
   constructor(m, cloth, hoodie, skin) {
     Object.assign(this, { m, cloth, hoodie, skin });
@@ -93,19 +93,20 @@ export class Tailor {
     const inner = Math.max(r - gap, 0) * person;
     const radius = Math.max(r * wide, inner + Math.min(gap, 0.003 + gap * 0.25));
     const s = radius / r;
-    let nx = x * s, ny = y - p.length * Math.min(1, Math.max(0, (1.28 - y) / 0.29)), nz = AXIS_Z + dz * s;
+    let nx = x * s, ny = y - p.length * Math.min(1, Math.max(0, (1.28 - y) / (1.225 - this.m.cut.hem))), nz = AXIS_Z + dz * s;
     let clear = radius - inner;
-    if (arm > 0.002) {
+    if (arm > 0.002 && this.m.cut.sleeves) {
+      const { cuff, ribbed } = this.m.cut;
       const sign = x < 0 ? -1 : 1;
       const [a, b, c] = this.joints;
       const low = y < b[1];
       const [from, to] = low ? [b, c] : [a, b];
       const t = Math.min(1.3, Math.max(0, (y - from[1]) / (to[1] - from[1])));
       const cx = mix(from[0], to[0], t) * sign, cz = mix(from[2], to[2], t);
-      const wider = 1 + (p.sleeveWidth - 1) * (1 - smooth(1.25, 1.42, y)) * mix(0.35, 1, smooth(0.96, 1.08, y));
+      const wider = 1 + (p.sleeveWidth - 1) * (1 - smooth(1.25, 1.42, y)) * (ribbed ? mix(0.35, 1, smooth(cuff + 0.045, cuff + 0.165, y)) : 1);
       const bend = smooth(b[1] - 0.09, b[1] + 0.09, y);
       const d1 = this.d1, d2 = this.d2;
-      const along = p.sleeve * Math.min(1, Math.max(0, (1.36 - y) / 0.39));
+      const along = p.sleeve * Math.min(1, Math.max(0, (1.36 - y) / (1.305 - cuff)));
       const ax = cx + (x - cx) * wider + mix(d2[0], d1[0], bend) * sign * along;
       const ay = y + mix(d2[1], d1[1], bend) * along;
       const az = cz + (z - cz) * wider + mix(d2[2], d1[2], bend) * along;
@@ -125,9 +126,9 @@ export class Tailor {
     this.d1 = dir(this.joints[0], this.joints[1]);
     this.d2 = dir(this.joints[1], this.joints[2]);
     const p = this.p = {
-      chest: size.chest / base.chest, waist: size.waist / base.waist, sleeveWidth: size.sleeveWidth / base.sleeveWidth,
+      chest: size.chest / base.chest, waist: size.waist / base.waist, sleeveWidth: m.cut.sleeves ? size.sleeveWidth / base.sleeveWidth : 1,
       bodyChest: size.bodyChest / base.bodyChest, bodyWaist: size.bodyWaist / base.bodyWaist,
-      length: (size.length - base.length) / 100, sleeve: (size.sleeve - base.sleeve) / 100,
+      length: (size.length - base.length) / 100, sleeve: m.cut.sleeves ? (size.sleeve - base.sleeve) / 100 : 0,
     };
     const { position, normal } = this.hoodie.attributes;
     const hem = new Float32Array(48).fill(9);
@@ -143,7 +144,7 @@ export class Tailor {
       const bx = o[0] - x, by = o[1] - y, bz = o[2] - z;
       const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
       const l = 127 / (Math.hypot(nx, ny, nz) || 1);
-      if (arm < 0.08 && f[i + 1] < 1.12) {
+      if (arm < 0.08 && f[i + 1] < m.cut.hem + 0.185) {
         const k = Math.min(47, Math.floor(angle(x, z)));
         hem[k] = Math.min(hem[k], Math.hypot(x, z + 0.05) / person.width);
       }
@@ -162,22 +163,27 @@ export class Tailor {
     this.cloth.measure();
     // The person: wrists fit inside the cuffs and trousers inside the hem, wherever those now are.
     const b = this.body, out = m.bp;
-    const [, elbow, hand] = this.joints;
+    const [shoulder, elbow, hand] = this.joints;
+    const { cuff, ribbed, sleeves, skirt } = m.cut;
     for (let v = 0, i = 0; v < m.bm.length; v++, i += 3) {
       let x = b[i], y = b[i + 1], z = b[i + 2];
       if (m.bm[v] === 0 && this.bodyArm[v] > 0.25) {
-        const h = y + p.sleeve;
-        const keep = 1 - 0.22 * smooth(0.885, 0.915, h) - 0.35 * smooth(0.93, 0.96, h) - 0.3 * smooth(0.96, 0.99, h);
-        const t = Math.min(1, Math.max(0, (y - elbow[1]) / (hand[1] - elbow[1])));
-        const cx = mix(elbow[0], hand[0], t) * (x < 0 ? -1 : 1), cz = mix(elbow[2], hand[2], t);
+        // Height above the end of the sleeve.
+        const h = y + p.sleeve - cuff;
+        const inside = ribbed ? 0.22 * smooth(-0.03, 0, h) + 0.35 * smooth(0.015, 0.045, h) + 0.3 * smooth(0.045, 0.075, h) : 0.6 * smooth(0, 0.06, h);
+        const keep = sleeves ? 1 - inside : 1;
+        const [from, to] = y < elbow[1] ? [elbow, hand] : [shoulder, elbow];
+        const t = Math.min(1, Math.max(0, (y - from[1]) / (to[1] - from[1])));
+        const cx = mix(from[0], to[0], t) * (x < 0 ? -1 : 1), cz = mix(from[2], to[2], t);
         x = cx + (x - cx) * keep; z = cz + (z - cz) * keep;
-      } else if (m.bm[v] === 1) {
+      } else if (m.bm[v] === 1 && !skirt) {
         const grow = 1 + (p.bodyWaist - 1) * smooth(0.72, 0.98, y);
         x *= grow; z = -0.05 + (z + 0.05) * grow;
+        const h = y + p.length - m.cut.hem;
         const r = Math.hypot(x, z + 0.05) || 1e-6;
         const k = Math.floor(angle(x, z)) + 47;
-        const room = Math.min(hem[k % 48], hem[(k + 1) % 48], hem[(k + 2) % 48]) - 0.025 - 0.03 * smooth(0.94, 0.985, y + p.length);
-        const s = 1 - smooth(0.72, 0.92, y + p.length) * Math.min(1, Math.max(0, 1 - room / r));
+        const room = Math.min(hem[k % 48], hem[(k + 1) % 48], hem[(k + 2) % 48]) - (m.cut.open ? 0.045 + 0.03 * smooth(0.005, 0.05, h) : 0.02 + 0.055 * smooth(-0.05, 0.02, h));
+        const s = 1 - smooth(-0.215, -0.015, h) * Math.min(1, Math.max(0, 1 - room / r));
         x *= s; z = -0.05 + (z + 0.05) * s;
       }
       const o = this.out;

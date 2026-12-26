@@ -20,6 +20,17 @@ const DEFAULT_OPTIONS = {
   windStrength: 0.12,
 };
 
+// Gallery pictures of the catalog, made with RealGarment.portrait.
+const PORTRAITS = import.meta.glob('./garment3d/portraits/*.webp', { eager: true, query: '?inline', import: 'default' });
+
+// Ready-made 3D models by garment type, in public/garments.
+const REAL_GARMENTS = {
+  tshirt: 'tee', hoodie: 'hoodie', jacket: 'jacket', blouse: 'shirt', varsity: 'bomber', dress: 'dress', blazer: 'blazer', vest: 'vest',
+};
+const SIZE_NAMES = {
+  tshirt: 'T-shirt', hoodie: 'Hoodie', jacket: 'Jacket', blouse: 'Blouse', varsity: 'Bomber', dress: 'Dress', blazer: 'Blazer', vest: 'Vest',
+};
+
 class VirtualTryOnApp {
   constructor() {
     this.dom = {
@@ -63,7 +74,7 @@ class VirtualTryOnApp {
       btnResetPhysics: document.getElementById('btn-reset-physics'),
     };
 
-    this.garments = [...GARMENT_CATALOG];
+    this.garments = GARMENT_CATALOG.map((garment) => ({ ...garment, portrait: PORTRAITS[`./garment3d/portraits/${garment.id}.webp`] }));
     this.activeCategory = 'all';
     this.activeGarment = this.garments[0];
     this.userOptions = { ...DEFAULT_OPTIONS };
@@ -97,12 +108,12 @@ class VirtualTryOnApp {
       onStepGarment: (delta) => this._stepGarment(delta),
     });
     this.scan = new AvatarScan(this);
-    this.sizePanel = new SizePanel(document.getElementById('hoodie-sizes'));
+    this.sizePanel = new SizePanel(document.getElementById('garment-sizes'));
     this.sizePanel.onColor = (base) => {
       this.activeGarment = { ...this.activeGarment, palette: { ...this.activeGarment.palette, base } };
       this.renderer.real?.setLook(this.activeGarment);
     };
-    this.realHoodie = null;
+    this.realGarments = new Map();
   }
 
   async start() {
@@ -115,13 +126,6 @@ class VirtualTryOnApp {
 
     this.resizeObserver = new ResizeObserver(() => this._handleResize());
     this.resizeObserver.observe(this.dom.viewportFrame);
-
-    // Hoodies use a ready-made 3D model. The generated one stands in while it loads.
-    RealGarment.load('/garments/hoodie.garment').then((hoodie) => {
-      this.realHoodie = hoodie;
-      this.sizePanel.attach(hoodie);
-      this._selectGarment(this.activeGarment);
-    }).catch((error) => console.error('3D hoodie failed to load:', error));
 
     // Start pose model initialization and camera acquisition in parallel
     const trackerPromise = this.poseTracker
@@ -472,7 +476,7 @@ class VirtualTryOnApp {
       card.className = `garment-card${garment.id === this.activeGarment.id ? ' active' : ''}`;
       card.innerHTML = `
         <div class="thumb-wrap">
-          <img src="${textures.thumbnailUrl}" alt="" loading="lazy" />
+          <img src="${garment.portrait ?? textures.thumbnailUrl}" alt="" loading="lazy" />
         </div>
         <div class="card-meta">
           <span class="card-tag"></span>
@@ -499,10 +503,7 @@ class VirtualTryOnApp {
     const textures = getGarmentTextures(garment);
     this.sim.setMesh(textures.mesh);
     this.renderer.applyGarment(garment, textures);
-    const real = garment.silhouette === 'hoodie' ? this.realHoodie : null;
-    this.renderer.useRealGarment(real, garment);
-    real?.reset();
-    this.sizePanel.box.hidden = !real;
+    this._wearRealGarment(garment);
     if (snap) {
       this.sim.initialized = false;
     }
@@ -511,6 +512,43 @@ class VirtualTryOnApp {
       card.classList.toggle('active', active);
       card.setAttribute('aria-pressed', String(active));
     }
+  }
+
+  /** Swaps in the ready-made 3D model. The generated garment stands in while it loads. */
+  _wearRealGarment(garment) {
+    const { silhouette } = garment;
+    // Uploaded pictures keep their own shape.
+    const file = garment.id.startsWith('custom-') ? null : REAL_GARMENTS[silhouette];
+    const wear = (real) => {
+      this.renderer.useRealGarment(real, garment);
+      this.sizePanel.box.hidden = !real;
+      if (!real) return;
+      real.reset();
+      this.sizePanel.attach(real, SIZE_NAMES[silhouette]);
+      if (!garment.portrait) this._showPortrait(garment, this.renderer.portrait(real));
+    };
+    const loaded = this.realGarments.get(silhouette);
+    if (!file || loaded instanceof RealGarment) {
+      wear(file ? loaded : null);
+      return;
+    }
+    wear(null);
+    if (loaded) return;
+    const loading = RealGarment.load(`/garments/${file}.garment`).then((real) => {
+      real.kind = silhouette;
+      this.realGarments.set(silhouette, real);
+      if (this.activeGarment.silhouette === silhouette) this._wearRealGarment(this.activeGarment);
+    }).catch((error) => {
+      this.realGarments.delete(silhouette);
+      console.error(`3D ${silhouette} failed to load:`, error);
+    });
+    this.realGarments.set(silhouette, loading);
+  }
+
+  _showPortrait(garment, url) {
+    garment.portrait = url;
+    const card = [...this.dom.garmentGrid.children].find((item) => item.dataset.garmentId === garment.id);
+    if (card) card.querySelector('img').src = url;
   }
 
   /** Sends a typed or spoken request. Returns true when a garment was applied. */

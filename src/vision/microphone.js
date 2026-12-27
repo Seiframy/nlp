@@ -3,9 +3,32 @@ export function bindMicrophone(onTranscript) {
   const status = document.getElementById('mic-status');
   const audio = document.getElementById('mic-playback');
   const transcript = document.getElementById('mic-transcript');
+  const deviceSetting = document.getElementById('microphone-setting');
+  const deviceSelect = document.getElementById('select-microphone');
   let session = null;
   let audioUrl = null;
   let preparation = null;
+
+  async function refreshDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices || !deviceSelect) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const microphones = devices.filter((device) => device.kind === 'audioinput' && device.deviceId);
+      const selected = deviceSelect.value;
+      deviceSelect.replaceChildren(new Option('System default', ''));
+      for (const device of microphones) {
+        if (device.deviceId === 'default') continue;
+        deviceSelect.add(new Option(device.label || `Microphone ${deviceSelect.length}`, device.deviceId));
+      }
+      if ([...deviceSelect.options].some((option) => option.value === selected)) deviceSelect.value = selected;
+      deviceSetting.hidden = deviceSelect.length < 2;
+    } catch {
+      deviceSetting.hidden = true;
+    }
+  }
+
+  refreshDevices();
+  navigator.mediaDevices?.addEventListener?.('devicechange', refreshDevices);
 
   function setState(state, message) {
     button.dataset.state = state;
@@ -55,7 +78,10 @@ export function bindMicrophone(onTranscript) {
       : 'Waiting for microphone permission. Keep holding to record.');
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const deviceId = deviceSelect?.value;
+      const audioConstraints = deviceId ? { deviceId: { exact: deviceId } } : true;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      refreshDevices();
       if (session !== current) {
         releaseStream(stream);
         return;

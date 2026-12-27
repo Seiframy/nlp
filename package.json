@@ -6,7 +6,7 @@
   "description": "Real-time AR Virtual Try-On with body tracking and realistic cloth crinkle physics",
   "scripts": {
     "build:rust": "node scripts/build-rust.mjs",
-    "predev": "npm run build:rust",
+    "predev": "node scripts/build-rust.mjs",
     "dev": "vite",
     "prebuild": "npm run build:rust",
     "build": "vite build",

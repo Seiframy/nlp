@@ -5,6 +5,17 @@ const proxy = {
 };
 
 export default defineConfig({
-  server: { proxy },
+  server: {
+    proxy,
+    watch: {
+      ignored: [
+        '**/.venv/**',
+        '**/tmp/**',
+        '**/output/**',
+        '**/rust/target/**',
+        '**/graphify-out/**',
+      ],
+    },
+  },
   preview: { proxy },
 });

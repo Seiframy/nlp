@@ -1,4 +1,5 @@
 import './styles.css';
+import './navigation.js';
 import { GARMENT_CATALOG, GARMENT_CATEGORIES } from './clothes/garmentCatalog.js';
 import { createGarmentFromPrompt } from './clothes/garmentStylist.js';
 import { createCustomGarmentEntry, getGarmentTextures } from './clothes/garmentTextures.js';

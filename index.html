@@ -56,190 +56,295 @@
   </head>
   <body>
     <div class="app-shell">
-      <!-- AR Viewport Stage -->
       <main class="stage-container">
         <header class="stage-topbar">
           <div class="brand">
-            <div>
-              <h1>Atelier AR</h1>
-              <p id="status-text">Initializing pose & cloth engine…</p>
-            </div>
+            <h1>Atelier AR</h1>
+            <p id="status-text" role="status">Initializing pose &amp; cloth engine&#8230;</p>
           </div>
-
-          <div class="stage-actions">
-            <div class="segmented" role="group" aria-label="Input source">
-              <button id="btn-mode-camera" class="seg-btn active" type="button">Camera</button>
-              <button id="btn-mode-demo" class="seg-btn" type="button">Demo</button>
-            </div>
-
-            <button id="btn-snapshot" class="primary-btn" type="button" title="Capture try-on photo">
-              Snapshot
-            </button>
-            <details class="stage-menu" name="stage-controls">
-              <summary>Camera &amp; fit</summary>
-              <div class="stage-menu-content">
-            <select id="select-camera" class="camera-select hidden" title="Select camera device" aria-label="Camera device"></select>
-
-            <label class="icon-btn" title="Test with a video file">
-              <input id="input-video-file" type="file" accept="video/*" class="sr-only" />
-              <span>Video</span>
-            </label>
-
-            <button id="btn-fitting" class="icon-btn" type="button" title="Toggle Kinect-style hands-free Fitting Mode">
-              Fitting Mode
-            </button>
-            <button id="btn-mirror" class="icon-btn active" type="button" title="Mirror horizontal view">
-              Mirror
-            </button>
-            <button id="btn-skeleton" class="icon-btn" type="button" title="Toggle body tracking skeleton">
-              Skeleton
-            </button>
-            <button id="btn-wireframe" class="icon-btn" type="button" title="Toggle cloth physics mesh">
-              Mesh
-            </button>
-              </div>
-            </details>
-            <details class="stage-menu" name="stage-controls">
-              <summary>3D</summary>
-              <div class="stage-menu-content">
-            <button id="btn-scan" class="primary-btn scan-btn" type="button">Save 3D scan</button>
-            <button id="btn-open-scan" class="icon-btn" type="button">Saved model</button>
-              </div>
-            </details>
-            <button id="theme-toggle" class="theme-toggle icon-btn" type="button" aria-label="Switch theme" title="Switch theme">
-              <svg class="theme-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-              </svg>
-              <svg class="theme-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20.5 15.5A9 9 0 0 1 8.5 3.5 9 9 0 1 0 20.5 15.5Z" />
-              </svg>
-            </button>
-          </div>
+          <button id="btn-snapshot" class="primary-btn" type="button" title="Capture try-on photo">
+            Snapshot
+          </button>
         </header>
-
-        <div class="viewport-frame" id="viewport-frame">
-          <video id="webcam-video" playsinline muted autoplay class="media-layer mirrored"></video>
-          <canvas id="demo-canvas" class="media-layer mirrored hidden"></canvas>
-          <canvas id="cloth-canvas" class="cloth-layer"></canvas>
-          <canvas id="kinect-canvas" class="kinect-layer hidden"></canvas>
-
-          <div id="tracking-badge" class="tracking-badge searching">
-            <span class="pulse-dot"></span>
-            <span id="tracking-label">Searching for body…</span>
-          </div>
-
-          <div id="camera-prompt" class="camera-prompt hidden">
-            <div class="prompt-card">
-              <h2 id="prompt-title">Camera Access Needed</h2>
-              <p id="prompt-desc">
-                Allow webcam access to track your body movement and drape clothes in real time, or try the built-in Studio Demo Actor.
-              </p>
-              <div class="prompt-buttons">
-                <button id="btn-retry-camera" class="primary-btn" type="button">Enable Camera</button>
-                <button id="btn-launch-demo" class="secondary-btn" type="button">Use Demo Actor</button>
+        <div class="workspace">
+          <nav class="tool-dock" aria-label="Fitting room tools">
+            <button id="toolbar-toggle" class="tool-button toolbar-toggle" type="button" aria-controls="tool-list" aria-expanded="true" aria-label="Collapse toolbar" title="Collapse toolbar">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 6h16M4 12h16M4 18h16"/>
+              </svg>
+            </button>
+            <div id="tool-list" class="tool-list">
+              <button type="button" class="tool-button" data-tool="stylist" aria-controls="panel-stylist" aria-expanded="false" title="Stylist">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 5h16v12H9l-5 4z"/>
+                  <path d="M8 9h8m-8 4h5"/>
+                </svg>
+                <span>Stylist</span>
+              </button>
+              <button type="button" class="tool-button" data-tool="wardrobe" aria-controls="panel-wardrobe" aria-expanded="false" title="Wardrobe">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 3 4 6l-2 5 4 2 2-3v11h8V10l2 3 4-2-2-5-5-3a3 3 0 0 1-6 0z"/>
+                </svg>
+                <span>Wardrobe</span>
+              </button>
+              <button type="button" class="tool-button" data-tool="fitting" aria-controls="panel-fitting" aria-expanded="false" title="Fitting">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 6h16M4 12h16M4 18h16"/>
+                  <path d="M8 3v6m8 0v6m-6 0v6"/>
+                </svg>
+                <span>Fitting</span>
+              </button>
+              <button type="button" class="tool-button" data-tool="scan" aria-controls="panel-scan" aria-expanded="false" title="3D Scan">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>
+                  <circle cx="12" cy="8" r="2"/>
+                  <path d="M8 18v-3a4 4 0 0 1 8 0v3"/>
+                </svg>
+                <span>3D Scan</span>
+              </button>
+              <button type="button" class="tool-button" data-tool="settings" aria-controls="panel-settings" aria-expanded="false" title="Settings">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>
+                  <circle cx="12" cy="12" r="8"/>
+                </svg>
+                <span>Settings</span>
+              </button>
+            </div>
+          </nav>
+          <div class="viewport-frame" id="viewport-frame">
+            <video id="webcam-video" playsinline muted autoplay class="media-layer mirrored">
+            </video>
+            <canvas id="demo-canvas" class="media-layer mirrored hidden">
+            </canvas>
+            <canvas id="cloth-canvas" class="cloth-layer">
+            </canvas>
+            <canvas id="kinect-canvas" class="kinect-layer hidden">
+            </canvas>
+            <div id="tracking-badge" class="tracking-badge searching">
+              <span class="pulse-dot">
+              </span>
+              <span id="tracking-label">Searching for body…</span>
+            </div>
+            <div id="camera-prompt" class="camera-prompt hidden">
+              <div class="prompt-card">
+                <h2 id="prompt-title">Camera Access Needed</h2>
+                <p id="prompt-desc">
+                  Allow webcam access to track your body movement and drape clothes in real time, or try the built-in Studio Demo Actor.
+                </p>
+                <div class="prompt-buttons">
+                  <button id="btn-retry-camera" class="primary-btn" type="button">Enable Camera</button>
+                  <button id="btn-launch-demo" class="secondary-btn" type="button">Use Demo Actor</button>
+                </div>
               </div>
             </div>
           </div>
-          <section id="scan-panel" class="scan-panel hidden" aria-label="Four-view body scan">
-            <div class="scan-panel-heading">
-              <div>
-                <p class="scan-progress" id="scan-progress">View 1 of 4</p>
-                <h2 id="scan-title">Face the camera</h2>
+          <aside class="panel-stack" aria-label="Tool controls">
+            <section class="context-panel" id="panel-stylist" data-panel="stylist" aria-labelledby="heading-stylist" hidden>
+              <header class="panel-header">
+                <h2 id="heading-stylist">Stylist</h2>
+                <button class="panel-close icon-btn" type="button" aria-label="Close Stylist panel">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m6 6 12 12M18 6 6 18"/>
+                  </svg>
+                </button>
+              </header>
+              <div class="panel-body">
+                <section class="stylist-panel" aria-label="Garment stylist">
+                  <div id="stylist-messages" class="stylist-messages" role="log" aria-live="polite">
+                  </div>
+                  <form id="stylist-form" class="stylist-form">
+                    <label class="sr-only" for="stylist-input">Describe the garment you want to wear</label>
+                    <input id="stylist-input" type="text" maxlength="180" placeholder="Describe a garment" autocomplete="off" />
+                    <button class="stylist-send" type="submit" aria-label="Generate and wear garment">↑</button>
+                  </form>
+                  <div class="stylist-voice">
+                    <button id="stylist-mic" class="stylist-mic" type="button" data-state="ready" aria-describedby="mic-status mic-shortcut">Hold to record</button>
+                    <kbd id="mic-shortcut" class="mic-shortcut" aria-label="Control plus less-than toggles recording">Ctrl + &lt;</kbd>
+                    <span id="mic-status" class="muted" role="status">Ready to record.</span>
+                    <audio id="mic-playback" controls hidden>
+                    </audio>
+                    <output id="mic-transcript" class="mic-transcript" aria-label="Recognized transcript" hidden>
+                    </output>
+                  </div>
+                  <div class="stylist-suggestions" aria-label="Example outfit descriptions">
+                    <button type="button" class="suggestion-chip" data-prompt="A cherry red oversized hoodie">Red oversized hoodie</button>
+                    <button type="button" class="suggestion-chip" data-prompt="A navy denim jacket">Navy denim jacket</button>
+                    <button type="button" class="suggestion-chip" data-prompt="An ivory cropped silk blouse">Ivory silk blouse</button>
+                  </div>
+                </section>
               </div>
-              <button id="scan-cancel" class="icon-btn" type="button">Cancel</button>
-            </div>
-            <p id="scan-instructions">Step back so your whole body is visible, and keep your arms slightly apart.</p>
-            <div id="scan-views" class="scan-views" aria-label="Captured angles"></div>
-            <p id="scan-message" class="scan-message" role="status">Waiting for body tracking.</p>
-            <div class="scan-actions">
-              <label class="scan-auto"><input id="scan-auto" type="checkbox" checked /> Auto capture</label>
-              <button id="scan-retake" class="secondary-btn" type="button" disabled>Retake previous</button>
-              <button id="scan-capture" class="primary-btn" type="button" disabled>Capture view</button>
-            </div>
-          </section>
+            </section>
+            <section class="context-panel" id="panel-wardrobe" data-panel="wardrobe" aria-labelledby="heading-wardrobe" hidden>
+              <header class="panel-header">
+                <h2 id="heading-wardrobe">Wardrobe</h2>
+                <button class="panel-close icon-btn" type="button" aria-label="Close Wardrobe panel">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m6 6 12 12M18 6 6 18"/>
+                  </svg>
+                </button>
+              </header>
+              <div class="panel-body">
+                <div class="sidebar-header">
+                  <label class="upload-pill" title="Upload your own garment PNG">
+                    <input id="input-custom-garment" type="file" accept="image/*" class="sr-only" />
+                    + Upload PNG
+                  </label>
+                </div>
+                <div id="category-tabs" class="category-tabs" role="tablist">
+                </div>
+                <div id="garment-grid" class="garment-grid">
+                </div>
+              </div>
+            </section>
+            <section class="context-panel" id="panel-fitting" data-panel="fitting" aria-labelledby="heading-fitting" hidden>
+              <header class="panel-header">
+                <h2 id="heading-fitting">Fitting</h2>
+                <button class="panel-close icon-btn" type="button" aria-label="Close Fitting panel">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m6 6 12 12M18 6 6 18"/>
+                  </svg>
+                </button>
+              </header>
+              <div class="panel-body">
+                <button id="btn-fitting" class="icon-btn" type="button" title="Toggle Kinect-style hands-free Fitting Mode">
+                  Fitting Mode
+                </button>
+                <div class="physics-panel">
+                  <div class="physics-content">
+                    <div class="panel-title">
+                      <button id="btn-reset-physics" class="text-btn" type="button">Reset</button>
+                    </div>
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Garment Fit</span>
+                        <span id="val-size">1.00×</span>
+                      </div>
+                      <input id="slider-size" aria-label="Garment fit" type="range" min="0.82" max="1.25" step="0.01" value="1.0" />
+                    </div>
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Torso Length</span>
+                        <span id="val-length">1.00×</span>
+                      </div>
+                      <input id="slider-length" aria-label="Torso length" type="range" min="0.82" max="1.25" step="0.01" value="1.0" />
+                    </div>
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Crinkle Depth</span>
+                        <span id="val-crinkle">1.00×</span>
+                      </div>
+                      <input id="slider-crinkle" aria-label="Crinkle depth" type="range" min="0.0" max="1.8" step="0.05" value="1.0" />
+                    </div>
+                    <div class="slider-row">
+                      <div class="slider-label">
+                        <span>Ambient Sway / Breeze</span>
+                        <span id="val-wind">0.12</span>
+                      </div>
+                      <input id="slider-wind" aria-label="Ambient sway" type="range" min="0.0" max="0.8" step="0.02" value="0.12" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section class="context-panel" id="panel-scan" data-panel="scan" aria-labelledby="heading-scan" hidden>
+              <header class="panel-header">
+                <h2 id="heading-scan">3D Scan</h2>
+                <button class="panel-close icon-btn" type="button" aria-label="Close 3D Scan panel">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m6 6 12 12M18 6 6 18"/>
+                  </svg>
+                </button>
+              </header>
+              <div class="panel-body">
+                <div class="control-group">
+                  <button id="btn-scan" class="primary-btn scan-btn" type="button">Save 3D scan</button>
+                  <button id="btn-open-scan" class="icon-btn" type="button">Saved model</button>
+                </div>
+                <section id="scan-panel" class="scan-panel hidden" aria-label="Four-view body scan">
+                  <div class="scan-panel-heading">
+                    <div>
+                      <p class="scan-progress" id="scan-progress">View 1 of 4</p>
+                      <h2 id="scan-title">Face the camera</h2>
+                    </div>
+                    <button id="scan-cancel" class="icon-btn" type="button">Cancel</button>
+                  </div>
+                  <p id="scan-instructions">Step back so your whole body is visible, and keep your arms slightly apart.</p>
+                  <div id="scan-views" class="scan-views" aria-label="Captured angles">
+                  </div>
+                  <p id="scan-message" class="scan-message" role="status">Waiting for body tracking.</p>
+                  <div class="scan-actions">
+                    <label class="scan-auto">
+                      <input id="scan-auto" type="checkbox" checked /> Auto capture</label>
+                      <button id="scan-retake" class="secondary-btn" type="button" disabled>Retake previous</button>
+                      <button id="scan-capture" class="primary-btn" type="button" disabled>Capture view</button>
+                    </div>
+                  </section>
+                </div>
+              </section>
+              <section class="context-panel" id="panel-settings" data-panel="settings" aria-labelledby="heading-settings" hidden>
+                <header class="panel-header">
+                  <h2 id="heading-settings">Settings</h2>
+                  <button class="panel-close icon-btn" type="button" aria-label="Close Settings panel">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="m6 6 12 12M18 6 6 18"/>
+                    </svg>
+                  </button>
+                </header>
+                <div class="panel-body">
+                  <div class="setting-section">
+                    <h3>Appearance</h3>
+                    <div class="setting-row">
+                      <span>Light / dark theme</span>
+                      <button id="theme-toggle" class="theme-toggle icon-btn" type="button" aria-label="Switch theme" title="Switch theme">
+                        <svg class="theme-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                          <circle cx="12" cy="12" r="4" />
+                          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+                        </svg>
+                        <svg class="theme-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M20.5 15.5A9 9 0 0 1 8.5 3.5 9 9 0 1 0 20.5 15.5Z" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="setting-section">
+                    <h3>Input source</h3>
+                    <div class="segmented" role="group" aria-label="Input source">
+                      <button id="btn-mode-camera" class="seg-btn active" type="button">Camera</button>
+                      <button id="btn-mode-demo" class="seg-btn" type="button">Demo</button>
+                    </div>
+                    <div class="control-group">
+                      <select id="select-camera" class="camera-select hidden" title="Select camera device" aria-label="Camera device">
+                      </select>
+                      <label class="icon-btn" title="Test with a video file">
+                        <input id="input-video-file" type="file" accept="video/*" class="sr-only" />
+                        <span>Video</span>
+                      </label>
+                    </div>
+                    <label id="microphone-setting" hidden>Microphone<select id="select-microphone" class="camera-select">
+                      <option value="">System default</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="setting-section">
+                  <h3>Display</h3>
+                  <div class="control-group">
+                    <button id="btn-mirror" class="icon-btn active" type="button" title="Mirror horizontal view">
+                      Mirror
+                    </button>
+                    <button id="btn-skeleton" class="icon-btn" type="button" title="Toggle body tracking skeleton">
+                      Skeleton
+                    </button>
+                    <button id="btn-wireframe" class="icon-btn" type="button" title="Toggle cloth physics mesh">
+                      Mesh
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </aside>
         </div>
       </main>
-
-      <!-- Garment Gallery & Physics Controls Sidebar -->
-      <aside class="sidebar">
-        <section class="stylist-panel" aria-label="Garment stylist">
-          <div class="stylist-heading"><h3>Style your look</h3></div>
-          <div id="stylist-messages" class="stylist-messages" role="log" aria-live="polite"></div>
-          <form id="stylist-form" class="stylist-form">
-            <label class="sr-only" for="stylist-input">Describe the garment you want to wear</label>
-            <input id="stylist-input" type="text" maxlength="180" placeholder="e.g. forest green relaxed hoodie" autocomplete="off" />
-            <button class="stylist-send" type="submit" aria-label="Generate and wear garment">↑</button>
-          </form>
-          <div class="stylist-voice">
-            <button id="stylist-mic" class="stylist-mic" type="button" data-state="ready" aria-describedby="mic-status mic-shortcut">Hold to record</button>
-            <kbd id="mic-shortcut" class="mic-shortcut" aria-label="Control plus less-than toggles recording">Ctrl + &lt;</kbd>
-            <span id="mic-status" class="muted" role="status">Ready to record.</span>
-            <audio id="mic-playback" controls hidden></audio>
-            <output id="mic-transcript" class="mic-transcript" aria-label="Recognized transcript" hidden></output>
-          </div>
-          <div class="stylist-suggestions" aria-label="Example outfit descriptions">
-            <button type="button" class="suggestion-chip" data-prompt="A cherry red oversized hoodie">Red oversized hoodie</button>
-            <button type="button" class="suggestion-chip" data-prompt="A navy denim jacket">Navy denim jacket</button>
-            <button type="button" class="suggestion-chip" data-prompt="An ivory cropped silk blouse">Ivory silk blouse</button>
-          </div>
-        </section>
-
-        <div class="sidebar-header">
-          <div>
-            <h2>Garments</h2>
-          </div>
-          <label class="upload-pill" title="Upload your own garment PNG">
-            <input id="input-custom-garment" type="file" accept="image/*" class="sr-only" />
-            + Upload PNG
-          </label>
-        </div>
-
-        <div id="category-tabs" class="category-tabs" role="tablist"></div>
-
-        <div id="garment-grid" class="garment-grid"></div>
-
-        <details class="physics-panel">
-          <summary>Advanced fitting</summary>
-          <div class="physics-content">
-          <div class="panel-title">
-            <button id="btn-reset-physics" class="text-btn" type="button">Reset</button>
-          </div>
-
-          <div class="slider-row">
-            <div class="slider-label">
-              <span>Garment Fit</span>
-              <span id="val-size">1.00×</span>
-            </div>
-            <input id="slider-size" aria-label="Garment fit" type="range" min="0.82" max="1.25" step="0.01" value="1.0" />
-          </div>
-
-          <div class="slider-row">
-            <div class="slider-label">
-              <span>Torso Length</span>
-              <span id="val-length">1.00×</span>
-            </div>
-            <input id="slider-length" aria-label="Torso length" type="range" min="0.82" max="1.25" step="0.01" value="1.0" />
-          </div>
-
-          <div class="slider-row">
-            <div class="slider-label">
-              <span>Crinkle Depth</span>
-              <span id="val-crinkle">1.00×</span>
-            </div>
-            <input id="slider-crinkle" aria-label="Crinkle depth" type="range" min="0.0" max="1.8" step="0.05" value="1.0" />
-          </div>
-
-          <div class="slider-row">
-            <div class="slider-label">
-              <span>Ambient Sway / Breeze</span>
-              <span id="val-wind">0.12</span>
-            </div>
-            <input id="slider-wind" aria-label="Ambient sway" type="range" min="0.0" max="0.8" step="0.02" value="0.12" />
-          </div>
-          </div>
-        </details>
-      </aside>
     </div>
 
     <dialog id="avatar-dialog" class="avatar-dialog" aria-labelledby="avatar-heading">

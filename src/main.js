@@ -6,7 +6,7 @@ import { ClothSimulation } from './physics/clothSimulation.js';
 import { ClothRenderer } from './render/clothRenderer.js';
 import { DemoActor } from './vision/demoActor.js';
 import { KinectFittingController } from './vision/kinectControls.js';
-import { PoseTracker } from './vision/poseTracker.js';
+import { LivePoseTracker } from './vision/livePoseTracker.js';
 import { bindMicrophone } from './vision/microphone.js';
 import { initRustPhysics } from './physics/rustPhysics.js';
 import { AvatarScan } from './avatar/avatarScan.js';
@@ -85,7 +85,7 @@ class VirtualTryOnApp {
 
     this.sim = new ClothSimulation();
     this.renderer = new ClothRenderer(this.dom.clothCanvas, this.sim);
-    this.poseTracker = new PoseTracker();
+    this.poseTracker = new LivePoseTracker();
     this.demoActor = new DemoActor(1280, 720);
     this.kinect = new KinectFittingController(this.dom.kinectCanvas, {
       getOptions: () => this.userOptions,

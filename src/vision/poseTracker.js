@@ -21,7 +21,7 @@ export class PoseTracker {
   async init(onStatus) {
     if (this.ready) return;
     onStatus?.('Loading pose vision runtime...');
-    const vision = await FilesetResolver.forVisionTasks('/wasm');
+    const vision = await FilesetResolver.forVisionTasks('/wasm', typeof document === 'undefined');
 
     const createWithDelegate = async (delegate) =>
       PoseLandmarker.createFromOptions(vision, {

@@ -7,6 +7,7 @@ import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
 import { KinectFittingController } from '../src/vision/kinectControls.js';
 import { OneEuroFilter, PoseLandmarkSmoother } from '../src/vision/oneEuroFilter.js';
+import { LivePoseTracker } from '../src/vision/livePoseTracker.js';
 
 await initRustPhysics(readFileSync(new URL('../public/wasm/cloth_physics.wasm', import.meta.url)));
 
@@ -390,6 +391,61 @@ function makeSyntheticLandmarks(t = 0) {
   assert.ok(fitBodyUnderGarment(positions, { children: [panel] }));
   assert.ok(positions[2] < 0.2, 'Body inside the shirt should be behind its surface');
   assert.equal(positions[5], 0.5, 'Exposed body geometry should stay in place');
+}
+
+// Live tracking keeps one inference in flight, discards stale poses and synchronizes scans.
+{
+  const globals = ['Worker', 'OffscreenCanvas', 'createImageBitmap'];
+  const saved = globals.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  let worker;
+  try {
+    globalThis.Worker = class {
+      constructor() { worker = this; this.messages = []; }
+      postMessage(data) {
+        this.messages.push(data);
+        if (data.type === 'init') this.onmessage({ data: { type: 'ready', delegate: 'GPU' } });
+      }
+      terminate() {}
+    };
+    globalThis.OffscreenCanvas = class {};
+    globalThis.createImageBitmap = async () => ({ close() {} });
+    const tracker = new LivePoseTracker();
+    await tracker.init();
+    const video = { readyState: 2, currentTime: 1 };
+    const pose = makeSyntheticLandmarks(0);
+    const frames = () => worker.messages.filter((message) => message.type === 'frame');
+
+    assert.equal(tracker.detect(video, 100), null);
+    await Promise.resolve();
+    assert.equal(frames().length, 1);
+    worker.onmessage({ data: { type: 'pose', pose, generation: frames()[0].generation, timestamp: 100 } });
+    assert.equal(tracker.detect(video, 120), pose);
+    video.currentTime = 2;
+    assert.equal(tracker.detect(video, 140), pose);
+    video.currentTime = 3;
+    tracker.detect(video, 160);
+    await Promise.resolve();
+    assert.equal(frames().length, 2, 'Only one frame may be in flight');
+    assert.equal(tracker.detect(video, 700), null, 'A stalled worker must not keep a stale pose visible');
+
+    tracker.reset();
+    worker.onmessage({ data: { type: 'pose', pose, generation: frames()[1].generation, timestamp: 140 } });
+    assert.equal(tracker.detect(video, 720), null, 'A previous source must not restore its pose');
+    await Promise.resolve();
+    tracker.local.init = async () => { tracker.local.ready = true; };
+    tracker.local.setScanMode = async (enabled) => { tracker.local.scanMode = enabled; };
+    tracker.local.detect = () => pose;
+    await tracker.setScanMode(true);
+    assert.equal(tracker.detect(video, 740, true), pose, 'A scan must use the synchronous tracker');
+    await tracker.setScanMode(false);
+    assert.equal(tracker.detect(video, 760), null);
+    tracker.dispose();
+  } finally {
+    globals.forEach((name, i) => {
+      if (saved[i]) Object.defineProperty(globalThis, name, saved[i]);
+      else delete globalThis[name];
+    });
+  }
 }
 
 console.log(`All cloth simulation, pose rig and four-view avatar tests passed (${GARMENT_CATALOG.length} garments verified).`);

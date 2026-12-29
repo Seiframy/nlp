@@ -17,6 +17,14 @@ export class LivePoseTracker {
     this.maskReady = false;
     this.workerDetailed = false;
     this.pendingDetailed = null;
+    this.video = null;
+    this.shownAt = [];
+  }
+
+  /** Tracked pictures per second. */
+  get rate() {
+    const span = this.shownAt.at(-1) - this.shownAt[0];
+    return span > 0 ? ((this.shownAt.length - 1) * 1000) / span : 0;
   }
 
   get detailed() {
@@ -65,12 +73,16 @@ export class LivePoseTracker {
         } else if (data.type === 'pose') {
           this.workerBusy = false;
           this.elapsed = data.elapsed;
+          this.shownAt.push(performance.now());
+          if (this.shownAt.length > 20) this.shownAt.shift();
           if (data.generation !== this.generation) data.image?.close();
           else {
             this._showView(data.image ? { image: data.image, mask: data.mask, at: data.timestamp } : null);
             this.workerPose = data.pose;
             this.workerPoseAt = data.timestamp;
           }
+          // Waiting for the next screen refresh would waste up to 16 ms for every picture.
+          if (this.video && !this.scanMode) this._send(this.video, performance.now());
         }
       };
       worker.onerror = (event) => {
@@ -144,7 +156,17 @@ export class LivePoseTracker {
       return this.local.detect(video, nowMs, captureMask);
     }
     if (!video || video.readyState < 2) return null;
+    this.video = video;
+    this._send(video, nowMs);
+    // An in-flight result can be reused briefly, but a stalled worker must not freeze tracking.
+    // Slow computers get as long as their own last pictures took.
+    const patience = Math.max(500, (this.elapsed ?? 0) * 3);
+    return this.workerBusy && nowMs - this.workerPoseAt > patience ? null : this.workerPose;
+  }
 
+  /** Hands the newest camera picture to the worker, unless it is busy or already had it. */
+  _send(video, nowMs) {
+    if (!this.workerReady || video.readyState < 2) return;
     const frame = video.currentTime;
     if (!this.workerBusy && frame !== this.lastFrame) {
       this.lastFrame = frame;
@@ -167,13 +189,11 @@ export class LivePoseTracker {
         if (worker === this.worker) this.fallback(error);
       });
     }
-    // An in-flight result can be reused briefly, but a stalled worker must not freeze tracking.
-    // Slow computers get as long as their own last pictures took.
-    const patience = Math.max(500, (this.elapsed ?? 0) * 3);
-    return this.workerBusy && nowMs - this.workerPoseAt > patience ? null : this.workerPose;
   }
 
   reset() {
+    this.video = null;
+    this.shownAt = [];
     this.local.reset();
     this.generation++;
     this.lastFrame = null;

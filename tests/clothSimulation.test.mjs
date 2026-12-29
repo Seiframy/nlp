@@ -7,6 +7,7 @@ import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
 import { KinectFittingController } from '../src/vision/kinectControls.js';
 import { OneEuroFilter, PoseLandmarkSmoother } from '../src/vision/oneEuroFilter.js';
+import { sortParts } from '../src/vision/maskParts.js';
 import { Silhouette } from '../src/vision/silhouette.js';
 import { GarmentCloth } from '../src/garment3d/garmentCloth.js';
 import { LivePoseTracker } from '../src/vision/livePoseTracker.js';
@@ -487,6 +488,43 @@ for (const rate of [12, 30, 60]) {
   const silhouette = new Silhouette();
   for (let i = 0; i < 60; i++) silhouette.update({ data, size, crop: [0, 0, 1, 1] }, pose, 1);
   assert.ok(silhouette.girth.chest > 1.15 && silhouette.girth.chest <= 1.3);
+}
+
+// Beards stay part of the face, held things stay with the hand, and bare arms are told from sleeves.
+{
+  const size = 200;
+  const pose = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.95, visibility: 1 }));
+  const put = (points) => Object.entries(points).forEach(([i, [x, y]]) => Object.assign(pose[i], { x, y }));
+  put({ 2: [0.53, 0.2], 5: [0.47, 0.2], 7: [0.57, 0.22], 8: [0.43, 0.22], 9: [0.52, 0.26], 10: [0.48, 0.26] });
+  put({ 11: [0.65, 0.4], 13: [0.72, 0.6], 15: [0.72, 0.8], 17: [0.71, 0.86], 19: [0.73, 0.86] });
+  put({ 12: [0.35, 0.4], 14: [0.28, 0.6], 16: [0.42, 0.44], 18: [0.45, 0.41], 20: [0.46, 0.42] });
+  const make = (sleeve) => {
+    const data = new Uint8Array(size * size * 4);
+    const other = new Float32Array(size * size);
+    const paint = (x0, x1, y0, y1, channel) => {
+      for (let y = y0 * size; y < y1 * size; y++) for (let x = x0 * size; x < x1 * size; x++) {
+        const i = Math.round(y) * size + Math.round(x);
+        data.fill(0, i * 4, i * 4 + 4);
+        data[i * 4 + channel] = 255;
+      }
+    };
+    paint(0.35, 0.65, 0.38, 0.95, 3);
+    paint(0.68, 0.76, 0.4, 0.62, sleeve);
+    paint(0.68, 0.76, 0.62, 0.9, sleeve);
+    paint(0.45, 0.55, 0.15, 0.25, 2);
+    paint(0.46, 0.54, 0.25, 0.3, 3); // a beard labeled as clothes
+    paint(0.44, 0.47, 0.36, 0.41, 3); // a phone in the raised hand
+    for (let y = 72; y < 82; y++) for (let x = 88; x < 94; x++) other[y * size + x] = 1;
+    return [{ data, size, crop: [0, 0, 1, 1] }, other];
+  };
+  const at = ({ data }, x, y) => [...data.slice((Math.round(y * size) * size + Math.round(x * size)) * 4).slice(0, 4)];
+  const [bare, things] = make(1);
+  const arms = sortParts(bare, things, pose, 1);
+  assert.deepEqual(at(bare, 0.5, 0.28), [0, 0, 255, 0]);
+  assert.deepEqual(at(bare, 0.455, 0.385), [0, 255, 0, 0]);
+  assert.deepEqual(at(bare, 0.5, 0.7), [0, 0, 0, 255]);
+  assert.equal(arms[0][1], 0);
+  assert.equal(sortParts(...make(3), pose, 1)[0][1], 1);
 }
 
 console.log(`All cloth simulation, pose rig and four-view avatar tests passed (${GARMENT_CATALOG.length} garments verified).`);

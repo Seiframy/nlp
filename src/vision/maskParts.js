@@ -1,0 +1,93 @@
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const [SKIN, FACE, CLOTHES] = [1, 2, 3];
+
+/** Distance from a point to a line between two points. */
+function toLine(x, y, a, b) {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const t = clamp(((x - a.x) * dx + (y - a.y) * dy) / Math.max(dx * dx + dy * dy, 1e-9), 0, 1);
+  return Math.hypot(x - a.x - dx * t, y - a.y - dy * t);
+}
+
+/** The face from above the brows to the chin, as a line with a radius. Beards are often labeled as clothes. */
+export function faceShape(point) {
+  const [eyes, mouth] = [[2, 5], [9, 10]].map(([a, b]) => ({ x: (point(a).x + point(b).x) / 2, y: (point(a).y + point(b).y) / 2 }));
+  const [dx, dy] = [mouth.x - eyes.x, mouth.y - eyes.y];
+  const size = Math.max(Math.hypot(dx, dy), Math.hypot(point(7).x - point(8).x, point(7).y - point(8).y) * 0.42);
+  const length = Math.hypot(dx, dy) || 1;
+  const at = (from, share) => ({ x: from.x + (dx / length) * size * share, y: from.y + (dy / length) * size * share });
+  return { a: at(eyes, -0.7), b: at(mouth, -0.3), radius: size * 1.15 };
+}
+
+/** Both hands as circles around the knuckles, wide enough for fingers and what they hold. */
+export function handShapes(point, seen, shoulder) {
+  return [[15, 17, 19], [16, 18, 20]].filter(([wrist]) => seen(wrist)).map(([wrist, little, index]) => {
+    const x = (point(little).x + point(index).x) / 2;
+    const y = (point(little).y + point(index).y) / 2;
+    const reach = Math.hypot(x - point(wrist).x, y - point(wrist).y);
+    return { x: x + (x - point(wrist).x) * 0.3, y: y + (y - point(wrist).y) * 0.3, radius: Math.max(reach * 1.5, shoulder * 0.2) };
+  });
+}
+
+/**
+ * Corrects the labels with what the tracked body tells about each place, and finds real sleeves.
+ * `data` holds hair, skin, face and clothes for each pixel, `other` the small things that have no label.
+ * Returns for the person's left and right arm how much of the upper arm and forearm is covered.
+ */
+export function sortParts({ data, size, crop }, other, pose, aspect) {
+  const point = (i) => ({ x: pose[i].x * aspect, y: pose[i].y });
+  const seen = (i) => (pose[i].visibility ?? 1) > 0.5;
+  const shoulder = Math.hypot(point(11).x - point(12).x, point(11).y - point(12).y);
+  const toX = (column) => (crop[0] + ((column + 0.5) / size) * crop[2]) * aspect;
+  const toY = (row) => crop[1] + ((row + 0.5) / size) * crop[3];
+  const column = (x) => ((x / aspect - crop[0]) / crop[2]) * size;
+  const row = (y) => ((y - crop[1]) / crop[3]) * size;
+  const area = (x0, x1, y0, y1, visit) => {
+    for (let y = Math.max(0, Math.floor(row(y0))); y < Math.min(size, row(y1)); y++) {
+      for (let x = Math.max(0, Math.floor(column(x0))); x < Math.min(size, column(x1)); x++) visit(y * size + x, toX(x), toY(y));
+    }
+  };
+
+  if ([2, 5, 9, 10].every(seen)) {
+    const { a, b, radius } = faceShape(point);
+    area(Math.min(a.x, b.x) - radius, Math.max(a.x, b.x) + radius, Math.min(a.y, b.y) - radius, Math.max(a.y, b.y) + radius, (i, x, y) => {
+      if (toLine(x, y, a, b) > radius) return;
+      data[i * 4 + FACE] = Math.min(255, data[i * 4 + FACE] + data[i * 4 + CLOTHES]);
+      data[i * 4 + CLOTHES] = 0;
+    });
+  }
+  // A phone or a cup belongs to the hand that holds it.
+  for (const { x: hx, y: hy, radius } of handShapes(point, seen, shoulder)) {
+    area(hx - radius, hx + radius, hy - radius, hy + radius, (i, x, y) => {
+      if (Math.hypot(x - hx, y - hy) > radius) return;
+      const held = Math.min(data[i * 4 + CLOTHES], other[i] * 255);
+      data[i * 4 + SKIN] = Math.min(255, data[i * 4 + SKIN] + held);
+      data[i * 4 + CLOTHES] -= held;
+    });
+  }
+
+  // Tracked joints can be off by half an arm, so skin anywhere across the arm counts as bare.
+  const covered = (a, b, from, to) => {
+    const [dx, dy] = [point(b).x - point(a).x, point(b).y - point(a).y];
+    const length = Math.hypot(dx, dy) || 1;
+    let [bare, dressed] = [0, 0];
+    for (let k = 0; k <= 10; k++) {
+      const t = from + ((to - from) * k) / 10;
+      let [skin, clothes] = [0, 0];
+      for (let n = -3; n <= 3; n++) {
+        const away = (n / 3) * shoulder * 0.16;
+        const x = Math.round(column(point(a).x + dx * t - (dy / length) * away));
+        const y = Math.round(row(point(a).y + dy * t + (dx / length) * away));
+        if (x < 0 || y < 0 || x >= size || y >= size) continue;
+        skin = Math.max(skin, data[(y * size + x) * 4 + SKIN]);
+        clothes = Math.max(clothes, data[(y * size + x) * 4 + CLOTHES]);
+      }
+      if (skin > 140) bare++;
+      else if (clothes > 140) dressed++;
+    }
+    return bare + dressed > 4 ? dressed / (bare + dressed) : null;
+  };
+  return [[11, 13, 15], [12, 14, 16]].map(([top, elbow, wrist]) => [
+    seen(elbow) ? covered(top, elbow, 0.6, 0.95) : null,
+    seen(elbow) && seen(wrist) ? covered(elbow, wrist, 0.2, 0.8) : null,
+  ]);
+}

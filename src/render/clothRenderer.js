@@ -229,6 +229,8 @@ export class ClothRenderer {
     this.camera.top = 1;
     this.camera.bottom = -1;
     this.camera.updateProjectionMatrix();
+    // The camera picture has 720 rows, so more than about 1080 would only cost time.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.max(1, 1080 / Math.max(height, 1))));
     this.renderer.setSize(width, height, false);
   }
 

@@ -1,6 +1,9 @@
 import { ImageSegmenter } from '@mediapipe/tasks-vision';
+import { sortParts } from './maskParts.js';
 
 const SIZE = 256;
+// Reading pixels back makes the graphics card wait, so not every picture does it.
+const COLOR_EVERY = 3;
 
 /**
  * Labels every pixel of the person as hair, skin, face or clothes.
@@ -23,10 +26,16 @@ export class PersonMask {
 
   constructor(segmenter) {
     this.segmenter = segmenter;
-    this.canvas = typeof OffscreenCanvas === 'undefined'
-      ? Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE })
-      : new OffscreenCanvas(SIZE, SIZE);
-    this.context = this.canvas.getContext('2d', { willReadFrequently: true });
+    const canvas = (options) => {
+      const made = typeof OffscreenCanvas === 'undefined'
+        ? Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE })
+        : new OffscreenCanvas(SIZE, SIZE);
+      return made.getContext('2d', options);
+    };
+    this.context = canvas();
+    this.reader = canvas({ willReadFrequently: true });
+    this.colors = null;
+    this.count = 0;
     this.lastTimestamp = -1;
   }
 
@@ -54,7 +63,7 @@ export class PersonMask {
     this.context.drawImage(image, x * width, y * height, w * width, h * height, 0, 0, SIZE, SIZE);
     const ts = Math.max(Math.floor(timestamp), this.lastTimestamp + 1);
     this.lastTimestamp = ts;
-    const result = this.segmenter.segmentForVideo(this.canvas, ts);
+    const result = this.segmenter.segmentForVideo(this.context.canvas, ts);
     try {
       const masks = result.confidenceMasks;
       if (!masks || masks.length < 6) return null;
@@ -67,7 +76,9 @@ export class PersonMask {
         // Zips, buttons and other small things belong to the clothes.
         data[i * 4 + 3] = Math.min(1, clothes[i] + other[i]) * 255;
       }
-      return { data, size: SIZE, crop, colors: this._colors(data, crop, pose) };
+      const sleeves = sortParts({ data, size: SIZE, crop }, other, pose, width / height);
+      if (!this.colors || this.count++ % COLOR_EVERY === 0) this.colors = this._colors(data, crop, pose);
+      return { data, size: SIZE, crop, sleeves, colors: this.colors };
     } finally {
       result.close();
     }
@@ -75,7 +86,8 @@ export class PersonMask {
 
   /** Average colors, from 0 to 1, of the face, the real top (middle and sides) and the trousers. */
   _colors(data, crop, pose) {
-    const pixels = this.context.getImageData(0, 0, SIZE, SIZE).data;
+    this.reader.drawImage(this.context.canvas, 0, 0);
+    const pixels = this.reader.getImageData(0, 0, SIZE, SIZE).data;
     const toMask = ({ x, y }) => [((x - crop[0]) / crop[2]) * SIZE, ((y - crop[1]) / crop[3]) * SIZE];
     const [ls, rs, lh, rh] = [11, 12, 23, 24].map((i) => toMask(pose[i]));
     const top = [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2];
@@ -102,7 +114,9 @@ export class PersonMask {
       sides: average(top[0] - half * 0.85, top[0] - half * 0.45, top[1] + length * 0.4, top[1] + length * 0.85, CLOTHES, 150),
       legs: average(hip[0] - half * 0.8, hip[0] + half * 0.8, hip[1] + length * 0.32, hip[1] + length * 0.7, CLOTHES, 150),
     };
-    colors.end = this._topEnd(data, pixels, colors, top, hip, half, length) * (crop[3] / SIZE);
+    // A pose can hide the trousers or the real hem for a moment. They are still there.
+    for (const name of ['middle', 'sides', 'legs']) colors[name] ??= this.colors?.[name] ?? null;
+    colors.end = this._topEnd(data, pixels, colors, top, hip, half, length) * (crop[3] / SIZE) || (this.colors?.end ?? 0);
     return colors;
   }
 

@@ -438,9 +438,10 @@ export class RealGarment {
       }
       const seen = [rig[`el${tag}`], rig[`wr${tag}`]].map((p) => Number.isFinite(p.v) && p.v > 0.4);
       const memory = this.arms[side];
-      const upper = this._limb(elbowPoint.clone().sub(seenShoulder), elbowRest.length(), memory, 'upper', seen[0], dt);
+      // Over the tracked picture the sleeve has to lie exactly on the visible arm.
+      const upper = this._limb(elbowPoint.clone().sub(this.masked ? joint : seenShoulder), elbowRest.length(), memory, 'upper', seen[0], dt);
       const elbow = joint.clone().add(upper);
-      const fore = this._limb(wristPoint.sub(elbowPoint), handRest.length(), memory, 'fore', seen[0] && seen[1], dt);
+      const fore = this._limb(wristPoint.sub(this.masked ? elbow : elbowPoint), handRest.length(), memory, 'fore', seen[0] && seen[1], dt);
       const upperTurn = swing(elbowRest.clone().applyQuaternion(torso), upper).multiply(torso);
       const foreTurn = swing(handRest.clone().applyQuaternion(upperTurn), fore).multiply(upperTurn);
       this._place(`uarm${side}`, joint, upperTurn);
@@ -448,7 +449,8 @@ export class RealGarment {
       const wrist = elbow.clone().add(fore);
       this._place(`hand${side}`, wrist, foreTurn);
       this._hand(side, hand, wrist, view);
-      this._outlineArm(side, joint, elbow, wrist, hand, view);
+      const knuckles = [17, 18, 19, 20, 21, 22].filter((i) => (i % 2 === 1) === ((tag === 'L') === view.mirrored)).map((i) => landmarks[i]);
+      this._outlineArm(side, joint, elbow, wrist, hand, view, knuckles);
     }
 
     const neck = rigid('neck');
@@ -484,7 +486,7 @@ export class RealGarment {
   }
 
   /** Remembers where the sleeve ends and the bare arm begins, for the compositor. */
-  _outlineArm(side, shoulder, elbow, wrist, hand, { aspect, mirrored }) {
+  _outlineArm(side, shoulder, elbow, wrist, hand, { aspect, mirrored }, knuckles) {
     const { cut } = this.m;
     const heights = ['uarm', 'farm', 'hand'].map((name) => this.m.bind[this.m.bones.indexOf(`${name}${side}`)][1]);
     const cuff = cut.cuff - (this.tailor.p?.sleeve ?? 0);
@@ -500,6 +502,10 @@ export class RealGarment {
       const points = hand.map((p) => new THREE.Vector3((mirrored ? 0.5 - p.x : p.x - 0.5) * 2 * aspect * s, (0.5 - p.y) * 2 * s, wrist.z));
       palm = points.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(points.length);
       radius = Math.max(...points.map((p) => p.distanceTo(palm))) + 0.03;
+    } else if (knuckles.every((p) => p && (p.visibility ?? 1) > 0.4)) {
+      const s = 1 / this.scale;
+      const middle = knuckles.reduce((sum, p) => sum.add(new THREE.Vector3((mirrored ? 0.5 - p.x : p.x - 0.5) * 2 * aspect * s, (0.5 - p.y) * 2 * s, wrist.z)), new THREE.Vector3()).divideScalar(3);
+      palm = middle.add(middle.clone().sub(wrist).multiplyScalar(0.25));
     }
     this.shape ??= {};
     this.shape[side] = { shoulder, elbow, end, wrist, hand: palm, handRadius: radius, low };
@@ -585,10 +591,11 @@ export class RealGarment {
     const flat = Math.hypot(direction.x, direction.y);
     const missing = Math.sqrt(Math.max(0, length * length - flat * flat));
     direction.z = mix(direction.z, clamp(direction.z / 0.05, -1, 1) * missing, 0.6);
-    direction.clampLength(length * 0.85, length * 1.15);
+    const [least, most] = this.masked ? [0.65, 1.5] : [0.85, 1.15];
+    direction.clampLength(length * least, length * most);
     // With the tracked picture on screen there is nothing to smooth over.
     const rate = 1 - Math.exp(-dt * (seen ? (this.masked ? 120 : 30) : 6));
-    memory[key] = memory[key] ? memory[key].lerp(direction, rate).clampLength(length * 0.85, length * 1.15) : direction.clone();
+    memory[key] = memory[key] ? memory[key].lerp(direction, rate).clampLength(length * least, length * most) : direction.clone();
     return memory[key].clone();
   }
 

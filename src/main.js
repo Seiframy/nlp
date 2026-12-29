@@ -141,7 +141,6 @@ class VirtualTryOnApp {
 
     await this._startCamera();
     await trackerPromise;
-    if (this.poseTracker.ready) await this._setDetailedTracking(true);
 
     this._animate();
   }
@@ -723,7 +722,8 @@ class VirtualTryOnApp {
       this.lastTrackingUpdate = now;
       this.dom.trackingBadge.classList.toggle('locked', locked);
       const total = this.fpsSamples.reduce((sum, sample) => sum + sample, 0);
-      const avgFps = total ? Math.round(this.fpsSamples.length / total) : 0;
+      // With a camera, only new tracked pictures count.
+      const avgFps = view ? Math.round(this.poseTracker.rate) : total ? Math.round(this.fpsSamples.length / total) : 0;
       this.dom.trackingLabel.textContent = locked
         ? `Tracking ${this._pointCount(activeLandmarks)} points · ${avgFps} FPS`
         : this.mode === 'camera' ? 'Step into frame' : 'Loading pose…';
@@ -740,9 +740,16 @@ class VirtualTryOnApp {
       this.lastLightUpdate = now;
       this.renderer.matchLighting(this.mode === 'demo' ? this.dom.demoCanvas : this.dom.video, this.mirrored);
     }
-    this.renderer.render(view && {
-      view, cover: this._cover(view.image.width, view.image.height), mirrored: this.mirrored,
-    });
+    // Drawing the same picture again would only slow the tracker down, which shares the graphics card.
+    const { width, height } = this.renderer.renderer.domElement;
+    const scene = `${width}x${height} ${this.mirrored} ${this.renderer.skeletonGroup.visible} ${locked}`;
+    if (!sameView || scene !== this.shownScene || now - this.lastRender > 250) {
+      this.shownScene = scene;
+      this.lastRender = now;
+      this.renderer.render(view && {
+        view, cover: this._cover(view.image.width, view.image.height), mirrored: this.mirrored,
+      });
+    }
     if (this.scan.active) {
       this.scan.update({
         source: this.mode === 'demo' ? this.dom.demoCanvas : this.dom.video,

@@ -201,3 +201,17 @@ h1, h2, h3 { font-family: 'Space Grotesk', 'Inter', sans-serif; line-height: 1.2
   .context-panel { max-height: min(58dvh,100%); }
   .panel-body { padding: 12px; }
 }
+
+/* Live sizes of 3D garments */
+.garment-sizes { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.garment-sizes[hidden] { display: none; }
+.garment-sizes .panel-title { justify-content: space-between; }
+.size-grades { display: flex; gap: 6px; }
+.size-grades button { flex: 1; }
+.size-list { display: flex; flex-direction: column; gap: 10px; }
+.size-fit { margin: 0; white-space: pre-line; }
+.size-credit { margin: 0; font-size: 12px; opacity: 0.75; }
+.size-colors { display: flex; gap: 8px; }
+.size-colors button { flex: 1; height: 32px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+
+.size-grades button { justify-content: center; text-align: center; }

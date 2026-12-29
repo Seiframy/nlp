@@ -74,7 +74,7 @@ export class ClothSimulation {
    * fixed. Only a lasting change of scale, from walking closer or farther, resizes everything
    * together, so the proportions never change.
    */
-  _measure(rig, dt) {
+  measure(rig, dt) {
     const width = rig.shoulderWidth;
     if (this.locked) {
       const facing = Math.abs(rig.forward.z) > 0.98;
@@ -118,7 +118,7 @@ export class ClothSimulation {
       this.initialized = false;
     }
 
-    this._measure(rig, clamp(dt, 0, 0.1));
+    this.measure(rig, clamp(dt, 0, 0.1));
     const arm = this.smoothedArm;
     const { fit, physics } = garment;
     const fabric = FABRICS[garment.materialType] ?? FABRICS.cotton;

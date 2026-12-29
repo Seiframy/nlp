@@ -9,6 +9,8 @@ import { DemoActor } from './vision/demoActor.js';
 import { KinectFittingController } from './vision/kinectControls.js';
 import { LivePoseTracker } from './vision/livePoseTracker.js';
 import { bindMicrophone } from './vision/microphone.js';
+import { RealGarment } from './garment3d/realGarment.js';
+import { SizePanel } from './garment3d/sizePanel.js';
 import { initRustPhysics } from './physics/rustPhysics.js';
 import { AvatarScan } from './avatar/avatarScan.js';
 
@@ -17,6 +19,17 @@ const DEFAULT_OPTIONS = {
   lengthScale: 1.0,
   crinkleIntensity: 1.0,
   windStrength: 0.12,
+};
+
+// Gallery pictures of the catalog, made with RealGarment.portrait.
+const PORTRAITS = import.meta.glob('./garment3d/portraits/*.webp', { eager: true, import: 'default' });
+
+// Ready-made 3D models by garment type, in public/garments.
+const REAL_GARMENTS = {
+  tshirt: 'tee', hoodie: 'hoodie', jacket: 'jacket', blouse: 'shirt', varsity: 'bomber', dress: 'dress', blazer: 'blazer', vest: 'vest',
+};
+const SIZE_NAMES = {
+  tshirt: 'T-shirt', hoodie: 'Hoodie', jacket: 'Jacket', blouse: 'Blouse', varsity: 'Bomber', dress: 'Dress', blazer: 'Blazer', vest: 'Vest',
 };
 
 class VirtualTryOnApp {
@@ -42,6 +55,7 @@ class VirtualTryOnApp {
       inputCustomGarment: document.getElementById('input-custom-garment'),
       btnFitting: document.getElementById('btn-fitting'),
       btnMirror: document.getElementById('btn-mirror'),
+      btnDetailed: document.getElementById('btn-detailed'),
       btnSkeleton: document.getElementById('btn-skeleton'),
       btnWireframe: document.getElementById('btn-wireframe'),
       btnSnapshot: document.getElementById('btn-snapshot'),
@@ -61,7 +75,7 @@ class VirtualTryOnApp {
       btnResetPhysics: document.getElementById('btn-reset-physics'),
     };
 
-    this.garments = [...GARMENT_CATALOG];
+    this.garments = GARMENT_CATALOG.map((garment) => ({ ...garment, portrait: PORTRAITS[`./garment3d/portraits/${garment.id}.webp`] }));
     this.activeCategory = 'all';
     this.activeGarment = this.garments[0];
     this.userOptions = { ...DEFAULT_OPTIONS };
@@ -95,6 +109,12 @@ class VirtualTryOnApp {
       onStepGarment: (delta) => this._stepGarment(delta),
     });
     this.scan = new AvatarScan(this);
+    this.sizePanel = new SizePanel(document.getElementById('garment-sizes'));
+    this.sizePanel.onColor = (base) => {
+      this.activeGarment = { ...this.activeGarment, palette: { ...this.activeGarment.palette, base } };
+      this.renderer.real?.setLook(this.activeGarment);
+    };
+    this.realGarments = new Map();
   }
 
   async start() {
@@ -118,6 +138,7 @@ class VirtualTryOnApp {
 
     await this._startCamera();
     await trackerPromise;
+    if (this.poseTracker.ready) await this._setDetailedTracking(true);
 
     this._animate();
   }
@@ -189,6 +210,8 @@ class VirtualTryOnApp {
       this.sim.initialized = false;
     });
 
+    this.dom.btnDetailed.addEventListener('click', () => this._setDetailedTracking(!this.poseTracker.detailed));
+
     this.dom.btnSkeleton.addEventListener('click', () => {
       this.showSkeleton = !this.showSkeleton;
       this.dom.btnSkeleton.classList.toggle('active', this.showSkeleton);
@@ -253,6 +276,28 @@ class VirtualTryOnApp {
     const idx = this.garments.findIndex((g) => g.id === this.activeGarment.id);
     const nextIdx = (idx + delta + this.garments.length) % this.garments.length;
     this._selectGarment(this.garments[nextIdx], false);
+  }
+
+  async _setDetailedTracking(enabled) {
+    const button = this.dom.btnDetailed;
+    const status = this.dom.statusText.textContent;
+    button.disabled = true;
+    try {
+      await this.poseTracker.setDetailed(enabled, (message) => this._setStatus(message));
+      this._setStatus(status);
+    } catch (error) {
+      console.error('Detailed tracking failed:', error);
+      this._setStatus('Detailed tracking is unavailable, using body points only');
+    }
+    button.disabled = false;
+    button.classList.toggle('active', this.poseTracker.detailed);
+    button.setAttribute('aria-pressed', String(this.poseTracker.detailed));
+  }
+
+  /** How many points the tracker is following right now. */
+  _pointCount(landmarks) {
+    const { face, hands } = landmarks;
+    return landmarks.length + (face?.length ?? 0) + (hands?.left?.length ?? 0) + (hands?.right?.length ?? 0);
   }
 
   _stopMediaStream() {
@@ -432,7 +477,7 @@ class VirtualTryOnApp {
       card.className = `garment-card${garment.id === this.activeGarment.id ? ' active' : ''}`;
       card.innerHTML = `
         <div class="thumb-wrap">
-          <img src="${textures.thumbnailUrl}" alt="" loading="lazy" />
+          <img src="${garment.portrait ?? textures.thumbnailUrl}" alt="" loading="lazy" />
         </div>
         <div class="card-meta">
           <span class="card-tag"></span>
@@ -459,6 +504,7 @@ class VirtualTryOnApp {
     const textures = getGarmentTextures(garment);
     this.sim.setMesh(textures.mesh);
     this.renderer.applyGarment(garment, textures);
+    this._wearRealGarment(garment);
     if (snap) {
       this.sim.initialized = false;
     }
@@ -467,6 +513,43 @@ class VirtualTryOnApp {
       card.classList.toggle('active', active);
       card.setAttribute('aria-pressed', String(active));
     }
+  }
+
+  /** Swaps in the ready-made 3D model. The generated garment stands in while it loads. */
+  _wearRealGarment(garment) {
+    const { silhouette } = garment;
+    // Uploaded pictures keep their own shape.
+    const file = garment.id.startsWith('custom-') ? null : REAL_GARMENTS[silhouette];
+    const wear = (real) => {
+      this.renderer.useRealGarment(real, garment);
+      this.sizePanel.box.hidden = !real;
+      if (!real) return;
+      real.reset();
+      this.sizePanel.attach(real, SIZE_NAMES[silhouette]);
+      if (!garment.portrait) this._showPortrait(garment, this.renderer.portrait(real));
+    };
+    const loaded = this.realGarments.get(silhouette);
+    if (!file || loaded instanceof RealGarment) {
+      wear(file ? loaded : null);
+      return;
+    }
+    wear(null);
+    if (loaded) return;
+    const loading = RealGarment.load(`/garments/${file}.garment`).then((real) => {
+      real.kind = silhouette;
+      this.realGarments.set(silhouette, real);
+      if (this.activeGarment.silhouette === silhouette) this._wearRealGarment(this.activeGarment);
+    }).catch((error) => {
+      this.realGarments.delete(silhouette);
+      console.error(`3D ${silhouette} failed to load:`, error);
+    });
+    this.realGarments.set(silhouette, loading);
+  }
+
+  _showPortrait(garment, url) {
+    garment.portrait = url;
+    const card = [...this.dom.garmentGrid.children].find((item) => item.dataset.garmentId === garment.id);
+    if (card) card.querySelector('img').src = url;
   }
 
   /** Sends a typed or spoken request. Returns true when a garment was applied. */
@@ -543,11 +626,18 @@ class VirtualTryOnApp {
       offsetY = (1 - scaleY) * 0.5;
     }
 
-    return landmarks.map((lm) => ({
+    const map = (points) => points && points.map((lm) => ({
       ...lm,
       x: lm.x * scaleX + offsetX,
       y: lm.y * scaleY + offsetY,
+      z: lm.z,
     }));
+    const mapped = map(landmarks);
+    // Face and hand depth uses the same unit as x, so it needs the same crop.
+    const detail = (points) => map(points)?.map((lm) => ({ ...lm, z: lm.z * scaleX })) ?? null;
+    if (landmarks.face !== undefined) mapped.face = detail(landmarks.face);
+    if (landmarks.hands) mapped.hands = { left: detail(landmarks.hands.left), right: detail(landmarks.hands.right) };
+    return mapped;
   }
 
   _animate() {
@@ -608,7 +698,7 @@ class VirtualTryOnApp {
     let rig = null;
     if (activeLandmarks) {
       this.renderer.setClothVisible(true);
-      rig = this.sim.step(activeLandmarks, this.activeGarment, {
+      rig = this.renderer.real ? this._stepRealGarment(activeLandmarks, dt, viewAspect) : this.sim.step(activeLandmarks, this.activeGarment, {
         dt,
         aspect: viewAspect,
         mirrored: this.mirrored,
@@ -628,7 +718,7 @@ class VirtualTryOnApp {
       const total = this.fpsSamples.reduce((sum, sample) => sum + sample, 0);
       const avgFps = total ? Math.round(this.fpsSamples.length / total) : 0;
       this.dom.trackingLabel.textContent = locked
-        ? `Tracking · ${avgFps} FPS`
+        ? `Tracking ${this._pointCount(activeLandmarks)} points · ${avgFps} FPS`
         : this.mode === 'camera' ? 'Step into frame' : 'Loading pose…';
     }
 
@@ -653,6 +743,22 @@ class VirtualTryOnApp {
         mask: this.poseTracker.scanMask,
       });
     }
+  }
+
+  /** Moves the ready-made garment with the person. */
+  _stepRealGarment(landmarks, dt, aspect) {
+    const { sim } = this;
+    const rig = ClothSimulation.extractBodyRig(landmarks, aspect, this.mirrored, sim.refState);
+    if (!rig) return null;
+    sim.measure(rig, dt);
+    sim.bodyDepth = sim.smoothedShoulderW * 0.57;
+    // A new person or a flipped image starts from a fresh shape.
+    if (!sim.initialized) this.renderer.real.reset();
+    sim.initialized = true;
+    this.renderer.real.update(rig, landmarks, {
+      shoulder: sim.smoothedShoulderW, torso: sim.smoothedTorsoH, arm: sim.smoothedArm,
+    }, { dt, aspect, mirrored: this.mirrored, options: this.userOptions });
+    return rig;
   }
 
   _captureSnapshot() {

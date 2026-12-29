@@ -10,6 +10,7 @@ import { KinectFittingController } from './vision/kinectControls.js';
 import { LivePoseTracker } from './vision/livePoseTracker.js';
 import { bindMicrophone } from './vision/microphone.js';
 import { RealGarment } from './garment3d/realGarment.js';
+import { Silhouette } from './vision/silhouette.js';
 import { SizePanel } from './garment3d/sizePanel.js';
 import { initRustPhysics } from './physics/rustPhysics.js';
 import { AvatarScan } from './avatar/avatarScan.js';
@@ -115,6 +116,8 @@ class VirtualTryOnApp {
       this.renderer.real?.setLook(this.activeGarment);
     };
     this.realGarments = new Map();
+    this.silhouette = new Silhouette();
+    this.shownView = null;
   }
 
   async start() {
@@ -604,27 +607,18 @@ class VirtualTryOnApp {
    * Maps normalized [0..1] media coordinates into viewport-cropped [0..1] coordinates
    * when CSS object-fit: cover crops the video/demo frame to fill the stage.
    */
+  /** How the picture fills the view: scale and offset for x and y. The longer side is cropped. */
+  _cover(srcW, srcH) {
+    const ratio = srcW / srcH / this.viewAspect;
+    const scaleX = Math.max(1, ratio);
+    const scaleY = Math.max(1, 1 / ratio);
+    return [scaleX, scaleY, (1 - scaleX) * 0.5, (1 - scaleY) * 0.5];
+  }
+
   _mapCoverLandmarks(landmarks, srcW, srcH) {
     if (!landmarks || !srcW || !srcH) return landmarks;
-    const srcAspect = srcW / srcH;
-    const viewAspect = this.viewAspect;
-
-    if (Math.abs(srcAspect - viewAspect) < 0.01) return landmarks;
-
-    let scaleX = 1;
-    let scaleY = 1;
-    let offsetX = 0;
-    let offsetY = 0;
-
-    if (srcAspect > viewAspect) {
-      // Source is wider -> horizontally cropped
-      scaleX = srcAspect / viewAspect;
-      offsetX = (1 - scaleX) * 0.5;
-    } else {
-      // Source is taller -> vertically cropped
-      scaleY = viewAspect / srcAspect;
-      offsetY = (1 - scaleY) * 0.5;
-    }
+    if (Math.abs(srcW / srcH - this.viewAspect) < 0.01) return landmarks;
+    const [scaleX, scaleY, offsetX, offsetY] = this._cover(srcW, srcH);
 
     const map = (points) => points && points.map((lm) => ({
       ...lm,
@@ -683,13 +677,26 @@ class VirtualTryOnApp {
       }
     }
 
+    // The tracked frame replaces the live video, so garment and body always show the same moment.
+    const view = this.mode === 'camera' ? this.poseTracker.view ?? null : null;
+    const sameView = Boolean(view) && view === this.shownView;
+    // Between two pictures nothing may move, or the garment slides over a body that stands still.
+    const stepTime = view ? Math.min(Math.max(view.at - (this.shownView?.at ?? view.at - 33), 8), 100) / 1000 : dt;
+    this.shownView = view;
+    if (view?.mask && rawLandmarks && !sameView) {
+      this.silhouette.update(view.mask, rawLandmarks, view.image.width / view.image.height);
+    }
+
     if (rawLandmarks) {
       this.lastLandmarks = this._mapCoverLandmarks(rawLandmarks, srcW, srcH);
       this.lostTrackingFrames = 0;
     } else {
       this.lostTrackingFrames++;
       // Someone else may be next in front of the camera.
-      if (this.lostTrackingFrames === 18) this.sim.remeasure();
+      if (this.lostTrackingFrames === 18) {
+        this.sim.remeasure();
+        this.silhouette.reset();
+      }
     }
 
     const activeLandmarks = this.lostTrackingFrames < 18 ? this.lastLandmarks : null;
@@ -698,7 +705,7 @@ class VirtualTryOnApp {
     let rig = null;
     if (activeLandmarks) {
       this.renderer.setClothVisible(true);
-      rig = this.renderer.real ? this._stepRealGarment(activeLandmarks, dt, viewAspect) : this.sim.step(activeLandmarks, this.activeGarment, {
+      rig = this.renderer.real ? this._stepRealGarment(activeLandmarks, stepTime, viewAspect, sameView) : this.sim.step(activeLandmarks, this.activeGarment, {
         dt,
         aspect: viewAspect,
         mirrored: this.mirrored,
@@ -733,7 +740,9 @@ class VirtualTryOnApp {
       this.lastLightUpdate = now;
       this.renderer.matchLighting(this.mode === 'demo' ? this.dom.demoCanvas : this.dom.video, this.mirrored);
     }
-    this.renderer.render();
+    this.renderer.render(view && {
+      view, cover: this._cover(view.image.width, view.image.height), mirrored: this.mirrored,
+    });
     if (this.scan.active) {
       this.scan.update({
         source: this.mode === 'demo' ? this.dom.demoCanvas : this.dom.video,
@@ -746,10 +755,11 @@ class VirtualTryOnApp {
   }
 
   /** Moves the ready-made garment with the person. */
-  _stepRealGarment(landmarks, dt, aspect) {
+  _stepRealGarment(landmarks, dt, aspect, still) {
     const { sim } = this;
     const rig = ClothSimulation.extractBodyRig(landmarks, aspect, this.mirrored, sim.refState);
     if (!rig) return null;
+    if (still && sim.initialized && this.renderer.real.group.visible) return rig;
     sim.measure(rig, dt);
     sim.bodyDepth = sim.smoothedShoulderW * 0.57;
     // A new person or a flipped image starts from a fresh shape.
@@ -757,7 +767,10 @@ class VirtualTryOnApp {
     sim.initialized = true;
     this.renderer.real.update(rig, landmarks, {
       shoulder: sim.smoothedShoulderW, torso: sim.smoothedTorsoH, arm: sim.smoothedArm,
-    }, { dt, aspect, mirrored: this.mirrored, options: this.userOptions });
+    }, {
+      dt, aspect, mirrored: this.mirrored, options: this.userOptions,
+      masked: Boolean(this.mode === 'camera' && this.poseTracker.view?.mask), girth: this.silhouette.girth,
+    });
     return rig;
   }
 

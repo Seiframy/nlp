@@ -12,6 +12,15 @@ export class LivePoseTracker {
     this.workerPose = null;
     this.workerPoseAt = 0;
     this.scanMode = false;
+    // The tracked picture and its mask. The renderer shows this instead of the live video.
+    this.view = null;
+    this.maskReady = false;
+    this.workerDetailed = false;
+    this.pendingDetailed = null;
+  }
+
+  get detailed() {
+    return this.workerReady ? this.workerDetailed : this.local.detailed;
   }
 
   get ready() {
@@ -45,9 +54,20 @@ export class LivePoseTracker {
         if (worker !== this.worker) return;
         if (data.type === 'error') {
           this.fallback(new Error(data.message));
+        } else if (data.type === 'mask-ready') {
+          this.maskReady = true;
+        } else if (data.type === 'mask-failed') {
+          console.warn('Person mask unavailable, drawing garments over the picture:', data.message);
+        } else if (data.type === 'detailed') {
+          this.workerDetailed = data.enabled;
+          this.pendingDetailed?.(data.message ? new Error(data.message) : null);
+          this.pendingDetailed = null;
         } else if (data.type === 'pose') {
           this.workerBusy = false;
-          if (data.generation === this.generation) {
+          this.elapsed = data.elapsed;
+          if (data.generation !== this.generation) data.image?.close();
+          else {
+            this._showView(data.image ? { image: data.image, mask: data.mask, at: data.timestamp } : null);
             this.workerPose = data.pose;
             this.workerPoseAt = data.timestamp;
           }
@@ -56,6 +76,7 @@ export class LivePoseTracker {
       worker.onerror = (event) => {
         if (worker === this.worker) this.fallback(new Error(event.message));
       };
+      worker.postMessage({ type: 'mask' });
       onStatus?.(`Pose tracker ready (${delegate} worker)`);
     } catch (error) {
       console.warn('Pose worker unavailable, using main-thread tracking:', error);
@@ -71,7 +92,31 @@ export class LivePoseTracker {
     finally { this.localInit = null; }
   }
 
+  _showView(view) {
+    this.view?.image.close();
+    this.view = view;
+  }
+
+  /** Switches between body points only, and body, face and fingers. */
+  async setDetailed(enabled, onStatus) {
+    if (!this.workerReady) {
+      await this.local.setDetailed(enabled, onStatus);
+      return;
+    }
+    if (enabled) onStatus?.('Loading detailed tracking…');
+    const error = await new Promise((resolve) => {
+      this.pendingDetailed = resolve;
+      this.worker.postMessage({ type: 'detailed', enabled });
+    });
+    if (error) throw error;
+  }
+
   stopWorker() {
+    this._showView(null);
+    this.maskReady = false;
+    this.workerDetailed = false;
+    this.pendingDetailed?.(new Error('Pose worker stopped'));
+    this.pendingDetailed = null;
     this.worker?.terminate();
     this.worker = null;
     this.workerReady = false;
@@ -94,7 +139,10 @@ export class LivePoseTracker {
   }
 
   detect(video, nowMs, captureMask = false) {
-    if (!this.workerReady || this.scanMode || captureMask) return this.local.detect(video, nowMs, captureMask);
+    if (!this.workerReady || this.scanMode || captureMask) {
+      this._showView(null);
+      return this.local.detect(video, nowMs, captureMask);
+    }
     if (!video || video.readyState < 2) return null;
 
     const frame = video.currentTime;
@@ -120,7 +168,9 @@ export class LivePoseTracker {
       });
     }
     // An in-flight result can be reused briefly, but a stalled worker must not freeze tracking.
-    return this.workerBusy && nowMs - this.workerPoseAt > 500 ? null : this.workerPose;
+    // Slow computers get as long as their own last pictures took.
+    const patience = Math.max(500, (this.elapsed ?? 0) * 3);
+    return this.workerBusy && nowMs - this.workerPoseAt > patience ? null : this.workerPose;
   }
 
   reset() {
@@ -128,6 +178,7 @@ export class LivePoseTracker {
     this.generation++;
     this.lastFrame = null;
     this.workerPose = null;
+    this._showView(null);
     this.worker?.postMessage({ type: 'reset' });
   }
 

@@ -72,11 +72,12 @@ export class OneEuroFilter {
 }
 
 export class PoseLandmarkSmoother {
-  constructor(landmarkCount = 33, options = {}) {
+  /** `depth` holds separate options for z, which trackers only estimate and which is far noisier. */
+  constructor(landmarkCount = 33, { depth, ...options } = {}) {
     this.filters = Array.from({ length: landmarkCount }, () => ({
       x: new OneEuroFilter(options),
       y: new OneEuroFilter(options),
-      z: new OneEuroFilter({ ...options, minCutoff: (options.minCutoff ?? 1.6) * 0.75 }),
+      z: new OneEuroFilter({ ...options, minCutoff: (options.minCutoff ?? 1.6) * 0.75, ...depth }),
     }));
   }
 

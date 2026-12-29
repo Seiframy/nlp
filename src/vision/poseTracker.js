@@ -4,14 +4,22 @@ import { PoseLandmarkSmoother } from './oneEuroFilter.js';
 // The networks return ten extra iris points that this model does not fill.
 const FACE_POINTS = 468;
 
+// On a still person the picture position is steady to half a pixel, but depth jumps by ten. So x and y
+// follow quickly and stay on the body, and depth moves slowly unless the change is large.
+const BODY = { minCutoff: 1.8, beta: 30, dCutoff: 1.5, depth: { minCutoff: 0.35, beta: 1.6, dCutoff: 0.6 } };
+const DETAIL = { minCutoff: 2, beta: 20, dCutoff: 1.5, depth: { minCutoff: 0.8, beta: 4 } };
+
+export const makeSmoothers = () => ({
+  body: new PoseLandmarkSmoother(33, BODY), face: new PoseLandmarkSmoother(FACE_POINTS, DETAIL),
+  left: new PoseLandmarkSmoother(21, DETAIL), right: new PoseLandmarkSmoother(21, DETAIL),
+});
+
 export class PoseTracker {
   constructor() {
     this.landmarker = null;
-    this.smoother = new PoseLandmarkSmoother(33, {
-      minCutoff: 1.5,
-      beta: 12,
-      dCutoff: 1.0,
-    });
+    const { body, ...details } = makeSmoothers();
+    this.smoother = body;
+    this.detailSmoothers = details;
     this.lastTimestampMs = -1;
     this.delegate = 'GPU';
     this.ready = false;
@@ -22,10 +30,6 @@ export class PoseTracker {
     this.vision = null;
     this.detailed = false;
     this.detailedLandmarker = null;
-    const quick = { minCutoff: 2, beta: 12, dCutoff: 1.0 };
-    this.detailSmoothers = {
-      face: new PoseLandmarkSmoother(FACE_POINTS, quick), left: new PoseLandmarkSmoother(21, quick), right: new PoseLandmarkSmoother(21, quick),
-    };
   }
 
   /** Switches between 33 body points and 543 points that add the face and both hands. */

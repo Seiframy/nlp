@@ -7,6 +7,8 @@ import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
 import { KinectFittingController } from '../src/vision/kinectControls.js';
 import { OneEuroFilter, PoseLandmarkSmoother } from '../src/vision/oneEuroFilter.js';
+import { Silhouette } from '../src/vision/silhouette.js';
+import { GarmentCloth } from '../src/garment3d/garmentCloth.js';
 import { LivePoseTracker } from '../src/vision/livePoseTracker.js';
 
 await initRustPhysics(readFileSync(new URL('../public/wasm/cloth_physics.wasm', import.meta.url)));
@@ -446,6 +448,45 @@ function makeSyntheticLandmarks(t = 0) {
       else delete globalThis[name];
     });
   }
+}
+
+// A person who stands slightly turned is measured once, and the garment is not recut again.
+{
+  const sim = new ClothSimulation();
+  const turned = (width) => ({
+    shoulderWidth: width, torsoHeight: 0.7, forward: { x: -0.28, y: -0.14, z: 0.95 },
+    ...Object.fromEntries(['shL', 'elL', 'wrL', 'shR', 'elR', 'wrR'].map((name, i) => [name, { x: i * 0.1, y: 0, z: 0 }])),
+  });
+  for (let i = 0; i < 30; i++) sim.measure(turned(0.55), 1 / 30);
+  assert.ok(sim.locked);
+  const size = sim.smoothedShoulderW;
+  for (let i = 0; i < 60; i++) sim.measure(turned(0.55 + Math.sin(i) * 0.02), 1 / 30);
+  assert.equal(sim.smoothedShoulderW, size);
+}
+
+// Fabric swings a little after a sudden stop, then rests within half a second at any picture rate.
+for (const rate of [12, 30, 60]) {
+  const cloth = new GarmentCloth({
+    cg: Float32Array.of(0, 0), cr: Float32Array.of(0.3, 0.3), cp: Float32Array.of(0, 1, 0, 0, 0.9, 0), cn: Float32Array.of(0, 0, 1, 0, 0, 1),
+    csi: Uint8Array.of(0, 0, 0, 0, 0, 0, 0, 0), csw: Float32Array.of(1, 0, 0, 0, 1, 0, 0, 0), sa: Uint16Array.of(0, 1), sb: Uint16Array.of(),
+  });
+  const bone = (x) => Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1);
+  for (let i = 0; i <= rate; i++) cloth.step(bone(Math.min(0.2, (i / rate) * 0.8)), 1 / rate, 1);
+  assert.ok(Math.abs(cloth.pos[3] - 0.2) < 0.004, `cloth still moves at ${rate} pictures per second`);
+}
+
+// The person's own width is read from the mask.
+{
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 60; y < 250; y++) for (let x = 0; x < size; x++) if (Math.abs(x - 128) < 30) data[(y * size + x) * 4 + 3] = 255;
+  const pose = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 1 }));
+  Object.assign(pose[11], { x: 0.6, y: 0.3 });
+  Object.assign(pose[12], { x: 0.4, y: 0.3 });
+  for (const [i, x] of [[23, 0.56], [24, 0.44]]) Object.assign(pose[i], { x, y: 0.6 });
+  const silhouette = new Silhouette();
+  for (let i = 0; i < 60; i++) silhouette.update({ data, size, crop: [0, 0, 1, 1] }, pose, 1);
+  assert.ok(silhouette.girth.chest > 1.15 && silhouette.girth.chest <= 1.3);
 }
 
 console.log(`All cloth simulation, pose rig and four-view avatar tests passed (${GARMENT_CATALOG.length} garments verified).`);

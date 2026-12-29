@@ -203,7 +203,7 @@ export class RealGarment {
     this.tailor = new Tailor(m, this.cloth, this.garment.geometry, this.personMesh.geometry);
     this.base = Object.fromEntries(Object.entries(m.base).map(([key, value]) => [key, Math.round(value * 2) / 2]));
     this.sizes = { ...this.base };
-    this.person = { width: 1, torso: 1, arms: 1, head: 1 };
+    this.person = { width: 1, torso: 1, arms: 1, head: 1, chest: 1, waist: 1 };
     this.headSize = 1;
     this.arms = { L: {}, R: {} };
     this.legs = { L: {}, R: {} };
@@ -286,6 +286,26 @@ export class RealGarment {
     const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     this.personMesh = this._addMesh(geometry, hidden);
     this.personMesh.renderOrder = -2;
+    // Bare neck, chest and arms, for where a real top covers more than the garment does. They reach
+    // a little into the hand, where the real skin takes over.
+    const parts = (names) => names.map((name) => m.bones.indexOf(name));
+    const share = (v, bones) => [0, 1, 2, 3].reduce((sum, k) => sum + (bones.includes(m.bsi[v * 4 + k]) ? m.bsw[v * 4 + k] : 0), 0);
+    const covered = parts(['spine', 'chest', 'neck', 'clavL', 'clavR', 'uarmL', 'farmL', 'uarmR', 'farmR']);
+    const arms = parts(['farmL', 'farmR']);
+    const bare = [];
+    const pick = (list, bones, least) => {
+      for (let i = 0; i < list.length; i += 3) {
+        if (m.bm[list[i]] === 0 && [0, 1, 2].every((k) => share(list[i + k], bones) > least)) bare.push(list[i], list[i + 1], list[i + 2]);
+      }
+    };
+    pick(kept, covered, 90);
+    pick([...palms.L, ...palms.R], arms, 12);
+    const armShape = new THREE.BufferGeometry();
+    for (const name of ['position', 'skinIndex', 'skinWeight']) armShape.setAttribute(name, geometry.attributes[name]);
+    armShape.setIndex(bare);
+    armShape.computeVertexNormals();
+    this.armMesh = this._addMesh(armShape, new THREE.MeshPhysicalMaterial({ roughness: 0.62, sheen: 0.15 }));
+    this.armMesh.visible = false;
     // Each hand is either the model's hand, or the tracked fingers when they are known.
     const finger = new THREE.CapsuleGeometry(1, 1, 3, 8);
     this.hands = Object.fromEntries(['L', 'R'].map((side) => {
@@ -347,7 +367,7 @@ export class RealGarment {
   }
 
   /** Recuts the garment only when a size or the measured person really changed. */
-  _fit(measured, options) {
+  _fit(measured, options, own) {
     const { sizes, person } = this;
     const near = (key, value) => { if (Math.abs(person[key] - value) > 0.015) person[key] = value; };
     near('width', clamp(measured.shoulder / this.scale / this.shoulderSpan, 0.8, 1.25));
@@ -355,8 +375,12 @@ export class RealGarment {
     near('arms', clamp(measured.arm / this.scale / this.armLength, 0.85, 1.2));
     if (Math.abs(person.head - this.headSize) > 0.03) person.head = this.headSize;
     const girth = options.sizeScale ?? 1;
+    near('chest', own.chest);
+    near('waist', own.waist);
+    // A wider person gets the same size cut wider, so the chosen looseness stays.
     const size = {
-      ...sizes, chest: sizes.chest * girth, waist: sizes.waist * girth, sleeveWidth: (sizes.sleeveWidth ?? 0) * girth,
+      ...sizes, chest: sizes.chest * girth * person.chest, waist: sizes.waist * girth * person.waist,
+      bodyChest: sizes.bodyChest * person.chest, bodyWaist: sizes.bodyWaist * person.waist, sleeveWidth: (sizes.sleeveWidth ?? 0) * girth * (1 + (person.chest - 1) * 0.6),
       length: sizes.length * (options.lengthScale ?? 1),
     };
     const crinkle = options.crinkleIntensity ?? 1;
@@ -389,6 +413,8 @@ export class RealGarment {
     const torso = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward));
     const shoulders = vector(rig.shMid).multiplyScalar(s);
     const middle = at('uarmL').add(at('uarmR')).multiplyScalar(0.5);
+    this.torsoTop = shoulders.clone();
+    this.torsoDown = up.clone().negate();
     const rigid = (name) => at(name).sub(middle).applyQuaternion(torso).add(shoulders);
     for (const name of ['pelvis', 'spine', 'chest']) this._place(name, rigid(name), torso);
     this._legs(landmarks, view, torso, rigid, at, dt);
@@ -422,6 +448,7 @@ export class RealGarment {
       const wrist = elbow.clone().add(fore);
       this._place(`hand${side}`, wrist, foreTurn);
       this._hand(side, hand, wrist, view);
+      this._outlineArm(side, joint, elbow, wrist, hand, view);
     }
 
     const neck = rigid('neck');
@@ -436,6 +463,62 @@ export class RealGarment {
     }
     if (this.headShift) head.add(this.headShift);
     this._place('head', head, turn);
+  }
+
+  /** Draws only the bare skin, in the given tone from 0 to 1. */
+  drawArms(tone, draw) {
+    const { group, armMesh, personMesh, garment } = this;
+    const others = group.parent.children.filter((item) => item !== group && !item.isLight && item.visible);
+    for (const item of others) item.visible = false;
+    armMesh.material.color.setRGB(...tone, THREE.SRGBColorSpace);
+    // The garment stays in the shadow pass, so sleeves shade the arms.
+    const materials = garment.material;
+    garment.material = this.hiddenMaterials ??= materials.map(() => new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    personMesh.visible = false;
+    armMesh.visible = armMesh.receiveShadow = true;
+    draw();
+    armMesh.visible = false;
+    personMesh.visible = true;
+    garment.material = materials;
+    for (const item of others) item.visible = true;
+  }
+
+  /** Remembers where the sleeve ends and the bare arm begins, for the compositor. */
+  _outlineArm(side, shoulder, elbow, wrist, hand, { aspect, mirrored }) {
+    const { cut } = this.m;
+    const heights = ['uarm', 'farm', 'hand'].map((name) => this.m.bind[this.m.bones.indexOf(`${name}${side}`)][1]);
+    const cuff = cut.cuff - (this.tailor.p?.sleeve ?? 0);
+    const low = cut.sleeves && cuff < heights[1];
+    let end;
+    if (!cut.sleeves) end = shoulder.clone().lerp(elbow, 0.12);
+    else if (low) end = elbow.clone().lerp(wrist, clamp((heights[1] - cuff) / (heights[1] - heights[2]), 0, 1.1));
+    else end = shoulder.clone().lerp(elbow, clamp((heights[0] - cuff) / (heights[0] - heights[1]), 0, 1));
+    let palm = wrist.clone().add(wrist.clone().sub(elbow).setLength(0.075));
+    let radius = 0.115;
+    if (hand) {
+      const s = 1 / this.scale;
+      const points = hand.map((p) => new THREE.Vector3((mirrored ? 0.5 - p.x : p.x - 0.5) * 2 * aspect * s, (0.5 - p.y) * 2 * s, wrist.z));
+      palm = points.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(points.length);
+      radius = Math.max(...points.map((p) => p.distanceTo(palm))) + 0.03;
+    }
+    this.shape ??= {};
+    this.shape[side] = { shoulder, elbow, end, wrist, hand: palm, handRadius: radius, low };
+  }
+
+  /** The worn garment in screen terms: arms, hem and hood. */
+  outline() {
+    if (!this.shape) return null;
+    const s = this.scale;
+    const { cut } = this.m;
+    const reach = (this.m.bind[this.m.bones.indexOf('uarmL')][1] - cut.hem + (this.tailor.p?.length ?? 0)) * this.person.torso * s;
+    return {
+      arms: ['L', 'R'].map((side) => {
+        const arm = this.shape[side];
+        const scaled = Object.fromEntries(['shoulder', 'elbow', 'end', 'wrist', 'hand'].map((name) => [name, arm[name].clone().multiplyScalar(s)]));
+        return { ...scaled, handRadius: arm.handRadius * s, low: arm.low };
+      }),
+      top: this.torsoTop.clone().multiplyScalar(s), down: this.torsoDown, width: this.width, length: reach, hood: this.kind === 'hoodie', open: cut.open || this.kind === 'blazer',
+    };
   }
 
   /** Legs follow the tracked knees and ankles, or hang straight when they are out of the picture. */
@@ -469,6 +552,11 @@ export class RealGarment {
   /** Shapes the invisible hand from 21 tracked points, so fingers cover the fabric exactly. */
   _hand(side, points, wrist, { aspect, mirrored }) {
     const { model, fingers, palm } = this.hands[side];
+    if (this.masked) {
+      // The person mask shows the real hands, which is more exact than any model.
+      model.visible = fingers.visible = palm.visible = false;
+      return;
+    }
     model.visible = !points;
     fingers.visible = palm.visible = Boolean(points);
     if (!points) return;
@@ -498,7 +586,8 @@ export class RealGarment {
     const missing = Math.sqrt(Math.max(0, length * length - flat * flat));
     direction.z = mix(direction.z, clamp(direction.z / 0.05, -1, 1) * missing, 0.6);
     direction.clampLength(length * 0.85, length * 1.15);
-    const rate = 1 - Math.exp(-dt * (seen ? 30 : 6));
+    // With the tracked picture on screen there is nothing to smooth over.
+    const rate = 1 - Math.exp(-dt * (seen ? (this.masked ? 120 : 30) : 6));
     memory[key] = memory[key] ? memory[key].lerp(direction, rate).clampLength(length * 0.85, length * 1.15) : direction.clone();
     return memory[key].clone();
   }
@@ -549,17 +638,19 @@ export class RealGarment {
   }
 
   /** `measured` holds the person's shoulder width, torso height and arm length on screen. */
-  update(rig, landmarks, measured, { dt, aspect, mirrored, options = {} }) {
+  update(rig, landmarks, measured, { dt, aspect, mirrored, options = {}, masked = false, girth = { chest: 1, waist: 1 } }) {
     const bind = (name) => new THREE.Vector3(...this.m.bind[this.m.bones.indexOf(name)]);
     this.torsoLength ??= (bind('uarmL').y - bind('thighL').y) * SEEN.torso;
     this.shoulderSpan ??= bind('uarmL').x * 2 * SEEN.shoulders;
     this.armLength ??= (bind('uarmL').distanceTo(bind('farmL')) + bind('farmL').distanceTo(bind('handL'))) * SEEN.arms;
     this.scale = (measured.shoulder / this.shoulderSpan + measured.torso / this.torsoLength) / 2;
-    this._fit(measured, options);
+    this.masked = masked;
+    this.width = measured.shoulder;
+    this._fit(measured, options, girth);
     this._pose(rig, landmarks, { aspect, mirrored, shoulder: measured.shoulder }, dt);
     const matrix = new THREE.Matrix4();
     this.bones.forEach((bone, i) => matrix.multiplyMatrices(bone.matrixWorld, this.skeleton.boneInverses[i]).toArray(this.matrices, i * 16));
-    this.cloth.step(this.matrices, clamp(dt, 1 / 120, 0.04), 1, options.windStrength ?? 0);
+    this.cloth.step(this.matrices, clamp(dt, 1 / 120, 0.1), 1, options.windStrength ?? 0);
     this.group.scale.setScalar(this.scale);
     this.group.visible = true;
   }

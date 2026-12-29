@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { BodyProxy } from './bodyProxy.js';
+import { Compositor } from './compositor.js';
 
 const POSE_CONNECTIONS = [
   [11, 12],
@@ -215,7 +216,9 @@ export class ClothRenderer {
     this.detailPoints.frustumCulled = false;
     this.skeletonGroup.add(this.detailPoints);
 
-    this.scene.add(this.skeletonGroup);
+    // Drawn last, on top of the finished picture.
+    this.overlay = new THREE.Scene().add(this.skeletonGroup);
+    this.compositor = new Compositor(this.renderer);
   }
 
   setSize(width, height) {
@@ -365,11 +368,25 @@ export class ClothRenderer {
     }
   }
 
-  render() {
+  /** `picture` is the tracked camera frame. Without one the garment is drawn over the live video. */
+  render(picture = null) {
     for (const name of ['position', 'normal', 'aCrinkle']) {
       if (this.geometry.attributes[name]) this.geometry.attributes[name].needsUpdate = true;
     }
-    this.renderer.render(this.scene, this.camera);
+    if (picture) {
+      const worn = this.real?.group.visible ? this.real : null;
+      this.compositor.render(picture.view, {
+        ...picture, scene: this.scene, camera: this.camera, outline: worn?.outline() ?? null, arms: worn && ((tone, draw) => worn.drawArms(tone, draw)), aspect: this.aspect, side: this.light.side,
+      });
+    } else {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+    }
+    if (this.skeletonGroup.visible) {
+      this.renderer.autoClear = false;
+      this.renderer.render(this.overlay, this.camera);
+      this.renderer.autoClear = true;
+    }
   }
 
   captureGarment() {
@@ -390,6 +407,7 @@ export class ClothRenderer {
     this.material.dispose();
     this.wireMaterial.dispose();
     this.body.dispose();
+    this.compositor.dispose();
     this.environment.dispose();
     this.renderer.dispose();
   }

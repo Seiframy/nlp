@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+// Twice the damping ratio: 2 would stop the fabric without any swing.
+const CALM = 1.6;
+
 /** Cloth layer: 1,750 points that follow the moving body and drag the full-detail hoodie with them. */
 export class GarmentCloth {
   constructor(m) {
@@ -72,12 +75,13 @@ export class GarmentCloth {
       this.vel.fill(0);
       this.ready = true;
     } else {
-      const steps = 8;
+      const steps = Math.max(8, Math.ceil(dt * 200));
       const h = dt / steps;
       const { cr, cg } = this.m;
       const old = new Float32Array(this.pos.length);
       const pull = 70 / soft;
-      const drag = Math.exp(-2.6 * h);
+      // Fabric swings once and settles. Air and skin slow it down relative to the moving body.
+      const drag = Math.exp(-CALM * Math.sqrt(pull) * h);
       this.time = (this.time ?? 0) + dt;
       const gust = breeze * 5 * (0.6 + 0.4 * Math.sin(this.time * 1.9));
       for (let s = 1; s <= steps; s++) {
@@ -89,7 +93,8 @@ export class GarmentCloth {
         }
         for (let i = 0; i < this.pos.length; i++) {
           const goal = this.goal0[i] + (this.goal[i] - this.goal0[i]) * t;
-          this.vel[i] = (this.vel[i] + (this.sag[i] + (goal - this.pos[i]) * pull) * h) * drag;
+          const carried = (this.goal[i] - this.goal0[i]) / dt;
+          this.vel[i] = carried + (this.vel[i] - carried + (this.sag[i] + (goal - this.pos[i]) * pull) * h) * drag;
           this.pos[i] += this.vel[i] * h;
         }
         this.solve(this.m.sa, this.rest[0], 0.42);

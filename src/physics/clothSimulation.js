@@ -7,6 +7,9 @@ import { extractRustBodyRig, loadRustCloth, stepRustCloth } from './rustPhysics.
  */
 
 const MEASURE_SECONDS = 0.5;
+// Cosine of the largest turn, about 21 degrees, at which the shoulders still show their real width.
+const FACING = 0.93;
+const isFacing = ({ x, z }) => Math.abs(z) / (Math.hypot(x, z) || 1) > FACING;
 let loadedSimulation = null;
 
 function clamp(v, min, max) {
@@ -65,7 +68,7 @@ export class ClothSimulation {
     this.samples = [];
     this.measuredFor = 0;
     this.locked = false;
-    this.changedFrames = 0;
+    this.changedFor = 0;
     this.initialized = false;
   }
 
@@ -77,11 +80,12 @@ export class ClothSimulation {
   measure(rig, dt) {
     const width = rig.shoulderWidth;
     if (this.locked) {
-      const facing = Math.abs(rig.forward.z) > 0.98;
+      const facing = isFacing(rig.forward);
       const change = width / this.smoothedShoulderW - 1;
-      if (facing) this.changedFrames = Math.abs(change) > (this.changedFrames > 20 ? 0.02 : 0.08) ? this.changedFrames + 1 : 0;
-      if (facing && this.changedFrames > 20) {
-        const scale = 1 + change * 0.08;
+      const lasting = this.changedFor > 0.33;
+      if (facing) this.changedFor = Math.abs(change) > (lasting ? 0.02 : 0.08) ? this.changedFor + dt : 0;
+      if (facing && this.changedFor > 0.33) {
+        const scale = 1 + change * (1 - Math.exp(-5 * dt));
         this.smoothedShoulderW *= scale;
         this.smoothedTorsoH *= scale;
         this.smoothedArm *= scale;
@@ -92,7 +96,7 @@ export class ClothSimulation {
     this.measuredFor += dt;
     const arm = Math.max(...[['shL', 'elL', 'wrL'], ['shR', 'elR', 'wrR']]
       .map(([shoulder, elbow, wrist]) => distance(rig[shoulder], rig[elbow]) + distance(rig[elbow], rig[wrist])));
-    const facing = Math.abs(rig.forward.z) > 0.98;
+    const facing = isFacing(rig.forward);
     if (!facing && this.samples.length) {
       this.locked = this.samples.length >= 5 && this.measuredFor >= MEASURE_SECONDS;
       return;

@@ -7,6 +7,7 @@ import { GARMENT_CATALOG } from '../src/clothes/garmentCatalog.js';
 import { ClothSimulation } from '../src/physics/clothSimulation.js';
 import { KinectFittingController } from '../src/vision/kinectControls.js';
 import { OneEuroFilter, PoseLandmarkSmoother } from '../src/vision/oneEuroFilter.js';
+import { settleDepth } from '../src/vision/bodyShape.js';
 import { sortParts } from '../src/vision/maskParts.js';
 import { Silhouette } from '../src/vision/silhouette.js';
 import { GarmentCloth } from '../src/garment3d/garmentCloth.js';
@@ -519,12 +520,32 @@ for (const rate of [12, 30, 60]) {
   };
   const at = ({ data }, x, y) => [...data.slice((Math.round(y * size) * size + Math.round(x * size)) * 4).slice(0, 4)];
   const [bare, things] = make(1);
-  const arms = sortParts(bare, things, pose, 1);
+  const { sleeves: arms, ends } = sortParts(bare, things, pose, 1);
+  assert.ok(ends[0] < 0.4);
   assert.deepEqual(at(bare, 0.5, 0.28), [0, 0, 255, 0]);
   assert.deepEqual(at(bare, 0.455, 0.385), [0, 255, 0, 0]);
   assert.deepEqual(at(bare, 0.5, 0.7), [0, 0, 0, 255]);
   assert.equal(arms[0][1], 0);
-  assert.equal(sortParts(...make(3), pose, 1)[0][1], 1);
+  const covered = sortParts(...make(3), pose, 1);
+  assert.equal(covered.sleeves[0][1], 1);
+  assert.equal(covered.ends[0], null);
+}
+
+// Someone who turns sideways keeps believable shoulders, however deep the tracker guesses.
+{
+  const pose = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 1 }));
+  Object.assign(pose[11], { x: 0.24, y: 0.5, z: 0.38 });
+  Object.assign(pose[12], { x: 0.16, y: 0.43, z: -0.24 });
+  Object.assign(pose[23], { x: 0.26, y: 1.11, z: 0.16 });
+  Object.assign(pose[24], { x: 0.18, y: 1.08, z: -0.16 });
+  const aspect = 16 / 9;
+  const settled = settleDepth(pose, aspect);
+  const width = Math.hypot(0.08 * 2 * aspect, 0.14, (settled[11].z - settled[12].z) * aspect * 1.15);
+  assert.ok(width < 0.95 && width > 0.75, `shoulders are ${width}`);
+  // Facing the camera, nothing changes.
+  Object.assign(pose[11], { x: 0.6, y: 0.3, z: 0.01 });
+  Object.assign(pose[12], { x: 0.4, y: 0.3, z: -0.01 });
+  assert.equal(settleDepth(pose, aspect), pose);
 }
 
 console.log(`All cloth simulation, pose rig and four-view avatar tests passed (${GARMENT_CATALOG.length} garments verified).`);

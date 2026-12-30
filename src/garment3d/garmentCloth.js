@@ -118,9 +118,31 @@ export class GarmentCloth {
     this.write();
   }
 
+  /** The cloth without single points that stick out, which would show as lumps along the outline. */
+  _even() {
+    const { n, pos, goal } = this;
+    const list = this.m.sa;
+    const shift = this.shift ??= new Float32Array(n * 3);
+    const sum = this.sum ??= new Float32Array(n * 4);
+    for (let i = 0; i < shift.length; i++) shift[i] = pos[i] - goal[i];
+    for (let round = 0; round < 3; round++) {
+      sum.fill(0);
+      for (let i = 0; i < list.length; i += 2) {
+        const [a, b] = [list[i], list[i + 1]];
+        for (let k = 0; k < 3; k++) { sum[a * 4 + k] += shift[b * 3 + k]; sum[b * 4 + k] += shift[a * 3 + k]; }
+        sum[a * 4 + 3]++; sum[b * 4 + 3]++;
+      }
+      for (let i = 0; i < n; i++) if (sum[i * 4 + 3]) for (let k = 0; k < 3; k++) shift[i * 3 + k] = (shift[i * 3 + k] + sum[i * 4 + k] / sum[i * 4 + 3]) / 2;
+    }
+    const even = this.even ??= new Float32Array(n * 3);
+    for (let i = 0; i < even.length; i++) even[i] = goal[i] + shift[i];
+    return even;
+  }
+
   /** Offset, local turn and center of every point, read by the hoodie's vertex shader. */
   write() {
-    const { n, pos, goal } = this;
+    const { n, goal } = this;
+    const pos = this._even();
     const data = this.texture.image.data;
     const turn = this.turn ??= new Float32Array(n * 4);
     turn.fill(0);

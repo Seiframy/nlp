@@ -1,5 +1,6 @@
 import { FABRICS } from './fabrics.js';
 import { extractRustBodyRig, loadRustCloth, stepRustCloth } from './rustPhysics.js';
+import { SHOULDER_PER_TORSO } from '../vision/bodyShape.js';
 
 /**
  * Real-time garment simulation. The garment is a sewn mesh with tube sleeves that hangs
@@ -66,6 +67,7 @@ export class ClothSimulation {
   /** Measures the person again, for example after someone else steps in front of the camera. */
   remeasure() {
     this.samples = [];
+    this.turned = [];
     this.measuredFor = 0;
     this.locked = false;
     this.changedFor = 0;
@@ -101,13 +103,15 @@ export class ClothSimulation {
       this.locked = this.samples.length >= 5 && this.measuredFor >= MEASURE_SECONDS;
       return;
     }
-    // A sideways first frame is only a temporary estimate.
+    // Someone who turns away shows no real shoulder width, but the torso still tells their size.
+    // That estimate holds until they face the camera.
     if (facing) this.samples.push([width, rig.torsoHeight, arm]);
-    const [w, h, a] = this.samples.length
-      ? [0, 1, 2].map((i) => median(this.samples.map((sample) => sample[i]))) : [width, rig.torsoHeight, arm];
+    else if (this.turned.length < 45) this.turned.push([Math.min(width, rig.torsoHeight * SHOULDER_PER_TORSO), rig.torsoHeight, arm]);
+    const list = facing ? this.samples : this.turned;
+    const [w, h, a] = [0, 1, 2].map((i) => median(list.map((sample) => sample[i])));
     this.smoothedShoulderW = w;
     this.smoothedTorsoH = h;
-    this.smoothedArm = clamp(a, w * 0.8, w * 1.8);
+    this.smoothedArm = facing ? clamp(a, w * 0.8, w * 1.8) : clamp(a, w * 1.35, w * 1.6);
     this.locked = this.samples.length >= 5 && this.measuredFor >= MEASURE_SECONDS;
   }
 

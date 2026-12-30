@@ -76,9 +76,9 @@ export class PersonMask {
         // Zips, buttons and other small things belong to the clothes.
         data[i * 4 + 3] = Math.min(1, clothes[i] + other[i]) * 255;
       }
-      const sleeves = sortParts({ data, size: SIZE, crop }, other, pose, width / height);
+      const { sleeves, ends } = sortParts({ data, size: SIZE, crop }, other, pose, width / height);
       if (!this.colors || this.count++ % COLOR_EVERY === 0) this.colors = this._colors(data, crop, pose);
-      return { data, size: SIZE, crop, sleeves, colors: this.colors };
+      return { data, size: SIZE, crop, sleeves, ends, colors: this.colors };
     } finally {
       result.close();
     }

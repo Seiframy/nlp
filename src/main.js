@@ -10,6 +10,7 @@ import { KinectFittingController } from './vision/kinectControls.js';
 import { LivePoseTracker } from './vision/livePoseTracker.js';
 import { bindMicrophone } from './vision/microphone.js';
 import { RealGarment } from './garment3d/realGarment.js';
+import { settleDepth } from './vision/bodyShape.js';
 import { Silhouette } from './vision/silhouette.js';
 import { SizePanel } from './garment3d/sizePanel.js';
 import { initRustPhysics } from './physics/rustPhysics.js';
@@ -683,7 +684,11 @@ class VirtualTryOnApp {
     const stepTime = view ? Math.min(Math.max(view.at - (this.shownView?.at ?? view.at - 33), 8), 100) / 1000 : dt;
     this.shownView = view;
     if (view?.mask && rawLandmarks && !sameView) {
-      this.silhouette.update(view.mask, rawLandmarks, view.image.width / view.image.height);
+      this.silhouette.updateSleeve(view.mask.ends);
+      this.silhouette.update(view.mask, rawLandmarks, view.image.width / view.image.height,
+        // The size on screen, brought back to the size in the camera picture.
+        this.sim.initialized ? this.sim.smoothedShoulderW / 2 / this._cover(view.image.width, view.image.height)[1] : null,
+        this.renderer.real?.looseness());
     }
 
     if (rawLandmarks) {
@@ -764,6 +769,7 @@ class VirtualTryOnApp {
   /** Moves the ready-made garment with the person. */
   _stepRealGarment(landmarks, dt, aspect, still) {
     const { sim } = this;
+    landmarks = settleDepth(landmarks, aspect, sim.locked ? sim.smoothedShoulderW : null);
     const rig = ClothSimulation.extractBodyRig(landmarks, aspect, this.mirrored, sim.refState);
     if (!rig) return null;
     if (still && sim.initialized && this.renderer.real.group.visible) return rig;
@@ -776,7 +782,7 @@ class VirtualTryOnApp {
       shoulder: sim.smoothedShoulderW, torso: sim.smoothedTorsoH, arm: sim.smoothedArm,
     }, {
       dt, aspect, mirrored: this.mirrored, options: this.userOptions,
-      masked: Boolean(this.mode === 'camera' && this.poseTracker.view?.mask), girth: this.silhouette.girth,
+      masked: Boolean(this.mode === 'camera' && this.poseTracker.view?.mask), girth: this.silhouette.girth, ownSleeve: this.silhouette.sleeve,
     });
     return rig;
   }

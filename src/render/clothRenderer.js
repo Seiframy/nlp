@@ -290,10 +290,12 @@ export class ClothRenderer {
     const { side, level, color } = this.light;
     const { x, y, z } = rig.hipMid;
     this.keyLight.target.position.set(x, y, z);
-    this.keyLight.position.set(x + side * 2.4, y + 2.4, z + 2.9);
+    // Light from high at the side makes folds visible. A real garment is worn in the same room light.
+    const raking = this.real?.group.visible;
+    this.keyLight.position.set(x + (raking ? Math.sign(side || 1) * 1.6 + side * 2 : side * 2.4), y + (raking ? 3.2 : 2.4), z + (raking ? 1.7 : 2.9));
     this.keyLight.color.copy(color);
-    this.keyLight.intensity = 2.2 * level;
-    this.scene.environmentIntensity = 0.55 * level;
+    this.keyLight.intensity = (raking ? 2.5 : 2.2) * level;
+    this.scene.environmentIntensity = (raking ? 0.32 : 0.55) * level;
     const camera = this.keyLight.shadow.camera;
     const reach = size * 3.2;
     if (Math.abs(camera.right - reach) > reach * 0.05) {

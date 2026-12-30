@@ -31,7 +31,8 @@ export function handShapes(point, seen, shoulder) {
 /**
  * Corrects the labels with what the tracked body tells about each place, and finds real sleeves.
  * `data` holds hair, skin, face and clothes for each pixel, `other` the small things that have no label.
- * Returns for the person's left and right arm how much of the upper arm and forearm is covered.
+ * Returns for the person's left and right arm how much of the upper arm and forearm is covered,
+ * and where a short sleeve ends.
  */
 export function sortParts({ data, size, crop }, other, pose, aspect) {
   const point = (i) => ({ x: pose[i].x * aspect, y: pose[i].y });
@@ -86,8 +87,30 @@ export function sortParts({ data, size, crop }, other, pose, aspect) {
     }
     return bare + dressed > 4 ? dressed / (bare + dressed) : null;
   };
-  return [[11, 13, 15], [12, 14, 16]].map(([top, elbow, wrist]) => [
-    seen(elbow) ? covered(top, elbow, 0.6, 0.95) : null,
-    seen(elbow) && seen(wrist) ? covered(elbow, wrist, 0.2, 0.8) : null,
-  ]);
+  // Where the skin of the arm begins: 0 at the shoulder, 1 at the elbow, null without any skin.
+  const bareFrom = (top, elbow, wrist) => {
+    for (let t = 0.25, run = 0; t < 1.3; t += 0.05) {
+      const [a, b, share] = t < 1 ? [top, elbow, t] : [elbow, wrist, t - 1];
+      const [dx, dy] = [point(b).x - point(a).x, point(b).y - point(a).y];
+      const length = Math.hypot(dx, dy) || 1;
+      let skin = 0;
+      for (let n = -2; n <= 2; n++) {
+        const away = n * shoulder * 0.1;
+        const x = Math.round(column(point(a).x + dx * share - (dy / length) * away));
+        const y = Math.round(row(point(a).y + dy * share + (dx / length) * away));
+        if (x >= 0 && y >= 0 && x < size && y < size) skin = Math.max(skin, data[(y * size + x) * 4 + SKIN]);
+      }
+      run = skin > 140 ? run + 1 : 0;
+      if (run === 3) return t - 0.1;
+    }
+    return null;
+  };
+  const arms = [[11, 13, 15], [12, 14, 16]];
+  return {
+    sleeves: arms.map(([top, elbow, wrist]) => [
+      seen(elbow) ? covered(top, elbow, 0.6, 0.95) : null,
+      seen(elbow) && seen(wrist) ? covered(elbow, wrist, 0.2, 0.8) : null,
+    ]),
+    ends: arms.map(([top, elbow, wrist]) => (seen(wrist) ? bareFrom(top, elbow, wrist) : null)),
+  };
 }

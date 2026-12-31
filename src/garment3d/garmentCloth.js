@@ -77,8 +77,9 @@ export class GarmentCloth {
     } else {
       const steps = Math.max(8, Math.ceil(dt * 200));
       const h = dt / steps;
+      const { pos, vel, goal, goal0, sag } = this;
       const { cr, cg } = this.m;
-      const old = new Float32Array(this.pos.length);
+      const old = this.old ??= new Float32Array(this.pos.length);
       const pull = 70 / soft;
       // Fabric swings once and settles. Air and skin slow it down relative to the moving body.
       const drag = Math.exp(-CALM * Math.sqrt(pull) * h);
@@ -92,25 +93,27 @@ export class GarmentCloth {
           this.vel[i + 2] += gust * 0.6 * Math.sin(this.time * 3.3 + this.goal[i] * 7) * h;
         }
         for (let i = 0; i < this.pos.length; i++) {
-          const goal = this.goal0[i] + (this.goal[i] - this.goal0[i]) * t;
-          const carried = (this.goal[i] - this.goal0[i]) / dt;
-          this.vel[i] = carried + (this.vel[i] - carried + (this.sag[i] + (goal - this.pos[i]) * pull) * h) * drag;
-          this.pos[i] += this.vel[i] * h;
+          const move = goal[i] - goal0[i];
+          const carried = move / dt;
+          vel[i] = carried + (vel[i] - carried + (sag[i] + (goal0[i] + move * t - pos[i]) * pull) * h) * drag;
+          pos[i] += vel[i] * h;
         }
         this.solve(this.m.sa, this.rest[0], 0.42);
         this.solve(this.m.sb, this.rest[1], 0.05);
         for (let i = 0; i < this.n; i++) {
           const j = i * 3;
-          const g = [0, 1, 2].map((k) => this.goal0[j + k] + (this.goal[j + k] - this.goal0[j + k]) * t);
-          let x = this.pos[j] - g[0], y = this.pos[j + 1] - g[1], z = this.pos[j + 2] - g[2];
+          const gx = this.goal0[j] + (this.goal[j] - this.goal0[j]) * t;
+          const gy = this.goal0[j + 1] + (this.goal[j + 1] - this.goal0[j + 1]) * t;
+          const gz = this.goal0[j + 2] + (this.goal[j + 2] - this.goal0[j + 2]) * t;
+          let x = this.pos[j] - gx, y = this.pos[j + 1] - gy, z = this.pos[j + 2] - gz;
           // Stay outside the body.
           const nx = this.out[j], ny = this.out[j + 1], nz = this.out[j + 2];
           const inward = x * nx + y * ny + z * nz + Math.min(cg[i] * 0.5, 0.012);
           if (inward < 0) { x -= nx * inward; y -= ny * inward; z -= nz * inward; }
-          const far = Math.hypot(x, y, z);
+          const far = Math.sqrt(x * x + y * y + z * z);
           const reach = cr[i] * soft;
           const f = far > reach ? reach / far : 1;
-          this.pos[j] = g[0] + x * f; this.pos[j + 1] = g[1] + y * f; this.pos[j + 2] = g[2] + z * f;
+          this.pos[j] = gx + x * f; this.pos[j + 1] = gy + y * f; this.pos[j + 2] = gz + z * f;
         }
         for (let i = 0; i < this.pos.length; i++) this.vel[i] = (this.pos[i] - old[i]) / h;
       }

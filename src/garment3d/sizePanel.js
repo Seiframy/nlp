@@ -42,7 +42,6 @@ export class SizePanel {
     this.rows = {};
     for (const part of ['.size-list', '.size-grades', '.size-colors']) this.box.querySelector(part).replaceChildren();
     this.box.querySelector('strong').textContent = `${name} size`;
-    this.box.querySelector('.size-credit').hidden = !['hoodie', 'varsity', 'blouse', 'vest'].includes(garment.kind);
     for (const [name, label, less, more] of this._fields()) {
       const row = document.createElement('label');
       row.className = 'slider-row';

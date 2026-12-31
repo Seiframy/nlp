@@ -59,7 +59,8 @@ export class Silhouette {
       const list = this.samples[name];
       list.push(Math.min(most, Math.max(0.88, width / expected)));
       if (list.length > 40) list.shift();
-      const middle = [...list].sort((a, b) => a - b)[list.length >> 1];
+      // Arms and loose sleeves can only make a body look wider, so the slimmer views count more.
+      const middle = [...list].sort((a, b) => a - b)[Math.floor(list.length * 0.45)];
       // Once known, the shape only changes for a clear reason, so the garment is not recut all the time.
       const settled = list.length === 40 && Math.abs(middle - this.girth[name]) < 0.05;
       if (!settled) this.girth[name] += (middle - this.girth[name]) * 0.15;
@@ -69,7 +70,7 @@ export class Silhouette {
       this.offsets.push(offsets.reduce((sum, value) => sum + value, 0) / offsets.length);
       if (this.offsets.length > 9) this.offsets.shift();
       const middle = [...this.offsets].sort((a, b) => a - b)[this.offsets.length >> 1];
-      this.offset += (Math.min(0.22, Math.max(-0.22, middle / shoulder)) * shoulder - this.offset) * 0.25;
+      this.offset += (Math.min(0.2, Math.max(-0.2, middle / shoulder)) * shoulder - this.offset) * 0.25;
     }
     // Sleeves often hide one level. It then follows the other one, only less strongly.
     const { chest, waist } = this.samples;

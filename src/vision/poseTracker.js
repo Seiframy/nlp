@@ -59,7 +59,7 @@ export class PoseTracker {
     onStatus?.('Loading pose vision runtime...');
     const vision = this.vision = await FilesetResolver.forVisionTasks('/wasm', typeof document === 'undefined');
 
-    const createWithDelegate = async (delegate) =>
+    this._create = (delegate) =>
       PoseLandmarker.createFromOptions(vision, {
         baseOptions: {
           modelAssetPath: '/models/pose_landmarker_lite.task',
@@ -74,17 +74,25 @@ export class PoseTracker {
 
     try {
       onStatus?.('Initializing GPU pose model...');
-      this.landmarker = await createWithDelegate('GPU');
+      this.landmarker = await this._create('GPU');
       this.delegate = 'GPU';
     } catch (gpuErr) {
       console.warn('GPU delegate unavailable, falling back to CPU:', gpuErr);
       onStatus?.('Initializing CPU pose model...');
-      this.landmarker = await createWithDelegate('CPU');
+      this.landmarker = await this._create('CPU');
       this.delegate = 'CPU';
     }
 
     this.ready = true;
     onStatus?.(`Pose tracker ready (${this.delegate})`);
+  }
+
+  /** Changes to the graphics card or the processor while running. */
+  async use(delegate) {
+    const next = await this._create(delegate);
+    this.landmarker.close();
+    this.landmarker = next;
+    this.delegate = delegate;
   }
 
   async setScanMode(enabled) {

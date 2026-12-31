@@ -15,16 +15,72 @@ vec2 frameUv(vec2 s) {
 }
 vec3 frameAt(vec2 s) { return texture2D(uFrame, frameUv(s)).rgb; }`;
 
+const PARTS = 10;
+
+/**
+ * The cut-out can be a few pictures old. The body has moved since, so every pixel looks up its label where
+ * that part of the body was then. Parts are lines with a thickness: trunk, head, then the arms, then thighs.
+ */
+const CARRY = `
+uniform vec4 uNow[${PARTS}];
+uniform vec4 uThen[${PARTS}];
+uniform float uThick[${PARTS}];
+uniform float uPicture; // width over height of the camera picture
+uniform float uCarry;
+float reach(vec2 p, vec4 part) {
+  vec2 d = part.zw - part.xy;
+  return length(p - part.xy - d * clamp(dot(p - part.xy, d) / max(dot(d, d), 1e-6), 0.0, 1.0));
+}
+/** Where this place was, in picture coordinates, and how sure it is that something else covered it then. */
+vec3 carry(vec2 f) {
+  if (uCarry < 0.5) return vec3(f, 0.0);
+  vec2 p = vec2(f.x * uPicture, f.y);
+  vec2 sum = vec2(0.0);
+  float total = 1e-6;
+  for (int k = 0; k < ${PARTS}; k++) {
+    if (uThick[k] <= 0.0) continue;
+    vec2 d = uNow[k].zw - uNow[k].xy, e = uThen[k].zw - uThen[k].xy;
+    float l = max(length(d), 1e-4), n = max(length(e), 1e-4);
+    d /= l; e /= n;
+    vec2 q = p - uNow[k].xy;
+    float t = dot(q, d), side = dot(q, vec2(-d.y, d.x));
+    float on = clamp(t, 0.0, l);
+    vec2 was = uThen[k].xy + e * (on / l * n + t - on) + vec2(-e.y, e.x) * side;
+    float r = reach(p, uNow[k]) / uThick[k];
+    float w = 1.0 / (0.02 + r * r * r * r);
+    if (k > 1 && k < 8) w *= 3.0;
+    w *= w;
+    sum += was * w;
+    total += w;
+  }
+  vec2 was = sum / total;
+  float before = 0.0, now = 0.0;
+  for (int k = 2; k < 8; k++) {
+    if (uThick[k] <= 0.0) continue;
+    before = max(before, 1.0 - smoothstep(0.7, 1.1, reach(was, uThen[k]) / uThick[k]));
+    now = max(now, 1.0 - smoothstep(0.9, 1.3, reach(p, uNow[k]) / uThick[k]));
+  }
+  return vec3(was.x / uPicture, was.y, clamp(before - now, 0.0, 1.0));
+}
+/** What is most likely where an arm has just moved away. */
+vec4 uncovered(vec2 f) {
+  vec2 p = vec2(f.x * uPicture, f.y);
+  float head = 1.0 - smoothstep(0.6, 0.8, reach(p, uNow[1]) / uThick[1]);
+  float trunk = 1.0 - smoothstep(0.75, 0.85, reach(p, uNow[0]) / uThick[0]);
+  return vec4(0.0, 0.0, head * (1.0 - trunk), trunk);
+}`;
+
 /** Follows the picture's own edges, because the mask has only 256 pixels in each direction. */
 const MASK = `
 varying vec2 vUv;
 ${PICTURE}
+${CARRY}
 uniform sampler2D uMask;
 uniform vec4 uCrop;
 uniform vec2 uMaskStep; // one mask pixel on screen
 uniform float uHasMask;
-vec4 maskAt(vec2 s) {
-  vec2 p = (frameUv(s) - uCrop.xy) / uCrop.zw;
+vec4 maskAt(vec2 f) {
+  vec2 p = (f - uCrop.xy) / uCrop.zw;
   if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) return vec4(0.0);
   return texture2D(uMask, p);
 }
@@ -33,21 +89,24 @@ void main() {
   vec3 here = frameAt(vUv);
   vec4 sum = vec4(0.0);
   float total = 0.0;
-  for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) {
+  vec2 own = frameUv(vUv);
+  vec3 was = carry(own);
+  for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
     vec2 d = vec2(float(x), float(y));
-    vec2 p = vUv + d * uMaskStep * 0.62;
+    vec2 p = vUv + d * uMaskStep * 0.9;
     vec3 c = frameAt(p) - here;
-    float w = exp(-dot(d, d) * 0.16 - dot(c, c) * 90.0);
-    sum += maskAt(p) * w;
+    float w = exp(-dot(d, d) * 0.3 - dot(c, c) * 90.0);
+    sum += maskAt(frameUv(p) - own + was.xy) * w;
     total += w;
   }
-  gl_FragColor = smoothstep(vec4(0.28), vec4(0.72), sum / total);
+  gl_FragColor = mix(smoothstep(vec4(0.28), vec4(0.72), sum / total), uncovered(own), was.z);
 }`;
 
 /** Remembers the room behind the person. Alpha says how well a spot is known. */
 const PLATE = `
 varying vec2 vUv;
 ${PICTURE}
+${CARRY}
 uniform sampler2D uMaskView;
 uniform sampler2D uOld;
 uniform vec2 uStep;
@@ -60,6 +119,12 @@ void main() {
     float r = i % 2 == 0 ? 5.0 : 10.0;
     vec4 m = texture2D(uMaskView, vUv + vec2(cos(a), sin(a)) * r * uStep);
     person = max(person, max(max(m.r, m.g), max(m.b, m.a)));
+  }
+  // An older cut-out can miss a fast arm, so nothing near the body counts as room.
+  if (uCarry > 0.5) {
+    vec2 f = frameUv(vUv);
+    vec2 p = vec2(f.x * uPicture, f.y);
+    for (int k = 0; k < 10; k++) if (uThick[k] > 0.0) person = max(person, 1.0 - smoothstep(1.2, 1.4, reach(p, uNow[k]) / uThick[k]));
   }
   float open = 1.0 - smoothstep(0.02, 0.2, person);
   float rate = open * (old.a < 0.5 ? 1.0 : 0.12);
@@ -377,6 +442,8 @@ export class Compositor {
       uAspect: { value: 1 }, uArm: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
       uHand: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uSleeve: { value: new THREE.Vector2() },
       uTorsoDepth: { value: 0 }, uLayer: { value: 0 }, uCovered: { value: new THREE.Vector4() }, uTorso: { value: new THREE.Vector4(0, 0, 0, -1) }, uTorsoSize: { value: new THREE.Vector2(1, 1) }, uHood: { value: 0 },
+      uNow: { value: Array.from({ length: PARTS }, () => new THREE.Vector4()) }, uThen: { value: Array.from({ length: PARTS }, () => new THREE.Vector4()) },
+      uThick: { value: new Array(PARTS).fill(0) }, uPicture: { value: 1 }, uCarry: { value: 0 },
       uMaskView: { value: this.mask.texture }, uGarment: { value: this.garment.texture },
       uColors: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uTopEnd: { value: 0 },
     };
@@ -441,6 +508,35 @@ export class Compositor {
     this._run(blur, output);
   }
 
+  /** Where each part of the body is now, and where it was in the picture that the cut-out was made from. */
+  _setParts(now, { pose: then, aspect }) {
+    const { uNow, uThen, uThick, uPicture, uCarry } = this.shared;
+    uPicture.value = aspect;
+    uCarry.value = then && now !== then ? 1 : 0;
+    if (!uCarry.value) return;
+    const middle = (pose, a, b) => [((pose[a].x + pose[b].x) / 2) * aspect, (pose[a].y + pose[b].y) / 2];
+    const one = (pose, a) => [pose[a].x * aspect, pose[a].y];
+    const [top, hip] = [middle(now, 11, 12), middle(now, 23, 24)];
+    const size = Math.max(Math.hypot((now[11].x - now[12].x) * aspect, now[11].y - now[12].y), Math.hypot(top[0] - hip[0], top[1] - hip[1]) * 0.6);
+    const parts = [
+      [0.55, [11, 12, 23, 24], (pose) => [middle(pose, 11, 12), middle(pose, 23, 24)]],
+      [0.4, [7, 8, 11, 12], (pose) => [middle(pose, 7, 8), middle(pose, 11, 12)]],
+      ...[[11, 13], [12, 14]].map(([a, b]) => [0.22, [a, b], (pose) => [one(pose, a), one(pose, b)]]),
+      ...[[13, 15], [14, 16]].map(([a, b]) => [0.19, [a, b], (pose) => [one(pose, a), one(pose, b)]]),
+      ...[[15, 17, 19], [16, 18, 20]].map(([a, b, c]) => [0.22, [a], (pose) => {
+        const [wrist, knuckles] = [one(pose, a), middle(pose, b, c)];
+        return [wrist, knuckles.map((value, i) => value + (value - wrist[i]) * 0.6)];
+      }]),
+      ...[[23, 25], [24, 26]].map(([a, b]) => [0.3, [a, b], (pose) => [one(pose, a), one(pose, b)]]),
+    ];
+    parts.forEach(([thick, points, line], k) => {
+      const known = points.every((i) => [now, then].every((pose) => (pose[i].visibility ?? 1) > 0.3));
+      uThick.value[k] = known || k === 0 ? thick * size : 0;
+      uNow.value[k].fromArray(line(now).flat());
+      uThen.value[k].fromArray(line(then).flat());
+    });
+  }
+
   _setColors({ skin, middle, sides, legs, end }, height) {
     const { uColors, uKnowsLegs, uTopEnd, uTone } = this.passes.final.uniforms;
     const top = middle ?? sides;
@@ -496,6 +592,10 @@ export class Compositor {
       this.frame.image = image;
       this.frame.needsUpdate = true;
       if (mask) {
+        this._setParts(view.pose, mask);
+      }
+      if (mask && mask !== this.shownMask) {
+        this.shownMask = mask;
         if (this.maskMap.image.width !== mask.size) this.maskMap.dispose();
         this.maskMap.image = { data: mask.data, width: mask.size, height: mask.size };
         this.maskMap.needsUpdate = true;
@@ -547,7 +647,10 @@ export class Compositor {
       this._blur(this.light, this.lightWide, width * 1.6);
       renderer.setRenderTarget(this.skin);
       renderer.clear();
+      // The shadows of this picture are already known.
+      renderer.shadowMap.autoUpdate = false;
       if (arms && this.skinTone) arms(this.skinTone, () => renderer.render(scene, camera));
+      renderer.shadowMap.autoUpdate = true;
     }
     renderer.setClearAlpha(clear);
     const { uniforms } = passes.final;

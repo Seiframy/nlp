@@ -1,4 +1,10 @@
+import { cropAround } from './maskParts.js';
 import { PoseTracker } from './poseTracker.js';
+
+// A cut-out this quick is made for every picture. A slower one runs beside the tracking, and the newest
+// one moves along with the body.
+const QUICK_MASK = 32;
+const OLDEST_MASK = 1500;
 
 /** Runs live pose inference independently of the render loop, with at most one frame in flight. */
 export class LivePoseTracker {
@@ -14,7 +20,13 @@ export class LivePoseTracker {
     this.scanMode = false;
     // The tracked picture and its mask. The renderer shows this instead of the live video.
     this.view = null;
+    this.maskWorker = null;
     this.maskReady = false;
+    this.maskBusy = false;
+    this.mask = null; // the newest cut-out, with the pose it belongs to
+    this.maskTime = null;
+    this.quickMask = QUICK_MASK;
+    this.waiting = null;
     this.workerDetailed = false;
     this.pendingDetailed = null;
     this.video = null;
@@ -62,10 +74,6 @@ export class LivePoseTracker {
         if (worker !== this.worker) return;
         if (data.type === 'error') {
           this.fallback(new Error(data.message));
-        } else if (data.type === 'mask-ready') {
-          this.maskReady = true;
-        } else if (data.type === 'mask-failed') {
-          console.warn('Person mask unavailable, drawing garments over the picture:', data.message);
         } else if (data.type === 'detailed') {
           this.workerDetailed = data.enabled;
           this.pendingDetailed?.(data.message ? new Error(data.message) : null);
@@ -73,22 +81,16 @@ export class LivePoseTracker {
         } else if (data.type === 'pose') {
           this.workerBusy = false;
           this.elapsed = data.elapsed;
-          this.shownAt.push(performance.now());
-          if (this.shownAt.length > 20) this.shownAt.shift();
+          this.delegate = data.delegate;
           if (data.generation !== this.generation) data.image?.close();
-          else {
-            this._showView(data.image ? { image: data.image, mask: data.mask, at: data.timestamp } : null);
-            this.workerPose = data.pose;
-            this.workerPoseAt = data.timestamp;
-          }
-          // Waiting for the next screen refresh would waste up to 16 ms for every picture.
-          if (this.video && !this.scanMode) this._send(this.video, performance.now());
+          else this._tracked(data);
+          this._next();
         }
       };
       worker.onerror = (event) => {
         if (worker === this.worker) this.fallback(new Error(event.message));
       };
-      worker.postMessage({ type: 'mask' });
+      this._startMask(delegate);
       onStatus?.(`Pose tracker ready (${delegate} worker)`);
     } catch (error) {
       console.warn('Pose worker unavailable, using main-thread tracking:', error);
@@ -104,8 +106,99 @@ export class LivePoseTracker {
     finally { this.localInit = null; }
   }
 
+  /** The cut-out has a worker of its own, so that tracking does not wait for it. */
+  _startMask(delegate) {
+    const worker = this.maskWorker = new Worker(new URL('./maskWorker.js', import.meta.url), { type: 'module' });
+    const fail = (message) => {
+      if (worker !== this.maskWorker) return;
+      // Optional: without it the garment is drawn over the picture.
+      console.warn('Person mask unavailable, drawing garments over the picture:', message);
+      this._stopMask();
+      this._next();
+    };
+    worker.onerror = (event) => fail(event.message);
+    worker.onmessage = ({ data }) => {
+      if (worker !== this.maskWorker) return;
+      if (data.type === 'error') fail(data.message);
+      else if (data.type === 'ready') this.maskReady = true;
+      else if (data.type === 'mask') {
+        this.maskBusy = false;
+        const { asked } = this;
+        const took = performance.now() - asked.start;
+        this.maskTime = this.maskTime === null ? took : this.maskTime + (took - this.maskTime) * 0.2;
+        this.maskDelegate = data.delegate;
+        this.maskDone = performance.now();
+        if (data.id === this.generation && data.mask) {
+          this.mask = { ...data.mask, pose: asked.pose, aspect: asked.aspect, at: asked.at };
+        }
+        if (this.waiting) {
+          const view = this.waiting;
+          this.waiting = null;
+          this._show(view);
+          this._next();
+        }
+      }
+    };
+    worker.postMessage({ type: 'init', delegate });
+  }
+
+  _stopMask() {
+    this.maskWorker?.terminate();
+    this.maskWorker = null;
+    this.maskReady = this.maskBusy = false;
+    this.mask = this.maskTime = null;
+    if (this.waiting) this._show(this.waiting);
+    this.waiting = null;
+  }
+
+  /** Shows a tracked picture, or first waits for its cut-out where that is quick. */
+  _tracked({ image, pose, timestamp }) {
+    const view = { image, pose, at: timestamp };
+    // On the graphics card a slow cut-out gets breaks, or tracking and drawing would wait for it.
+    const pause = this.maskDelegate === 'GPU' && this.maskTime > this.quickMask ? this.maskTime * 0.4 : 0;
+    if (pose && this.maskReady && !this.maskBusy && performance.now() - (this.maskDone ?? 0) >= pause) {
+      this._askMask(view);
+      if (!this.mask || this.maskTime === null || this.maskTime < this.quickMask) {
+        this.waiting = view;
+        return;
+      }
+    }
+    this._show(view);
+  }
+
+  _askMask({ image, pose, at }) {
+    const crop = cropAround(pose);
+    const { width, height } = image;
+    const id = this.generation;
+    const { maskWorker } = this;
+    this.maskBusy = true;
+    this.asked = { pose, at, aspect: width / height, start: performance.now() };
+    createImageBitmap(image, crop[0] * width, crop[1] * height, crop[2] * width, crop[3] * height, { resizeWidth: 256, resizeHeight: 256 })
+      .then((part) => maskWorker.postMessage({ type: 'frame', image: part, timestamp: at, pose: Array.from(pose), crop, aspect: width / height, id }, [part]))
+      .catch((error) => {
+        if (maskWorker !== this.maskWorker) return;
+        console.warn('Person mask unavailable, drawing garments over the picture:', error);
+        this._stopMask();
+        this._next();
+      });
+  }
+
+  _show(view) {
+    const { mask } = this;
+    this._showView({ ...view, mask: view.pose && mask && view.at - mask.at < OLDEST_MASK ? mask : null });
+    this.workerPose = view.pose;
+    this.workerPoseAt = view.at;
+    this.shownAt.push(performance.now());
+    if (this.shownAt.length > 20) this.shownAt.shift();
+  }
+
+  /** Waiting for the next screen refresh would waste up to 16 ms for every picture. */
+  _next() {
+    if (this.video && !this.scanMode) this._send(this.video, performance.now());
+  }
+
   _showView(view) {
-    this.view?.image.close();
+    this.view?.image?.close();
     this.view = view;
   }
 
@@ -124,8 +217,8 @@ export class LivePoseTracker {
   }
 
   stopWorker() {
+    this._stopMask();
     this._showView(null);
-    this.maskReady = false;
     this.workerDetailed = false;
     this.pendingDetailed?.(new Error('Pose worker stopped'));
     this.pendingDetailed = null;
@@ -157,18 +250,24 @@ export class LivePoseTracker {
     }
     if (!video || video.readyState < 2) return null;
     this.video = video;
+    // A cut-out that takes too long must not hold the picture back.
+    if (this.waiting && nowMs - this.waiting.at > 1000) {
+      const view = this.waiting;
+      this.waiting = null;
+      this._show(view);
+    }
     this._send(video, nowMs);
     // An in-flight result can be reused briefly, but a stalled worker must not freeze tracking.
-    // Slow computers get as long as their own last pictures took.
-    const patience = Math.max(500, (this.elapsed ?? 0) * 3);
-    return this.workerBusy && nowMs - this.workerPoseAt > patience ? null : this.workerPose;
+    // Changing to another processor takes a moment, and slow computers get as long as they need.
+    const patience = Math.max(1500, ((this.elapsed ?? 0) + (this.maskTime ?? 0)) * 4);
+    return (this.workerBusy || this.waiting) && nowMs - this.workerPoseAt > patience ? null : this.workerPose;
   }
 
   /** Hands the newest camera picture to the worker, unless it is busy or already had it. */
   _send(video, nowMs) {
     if (!this.workerReady || video.readyState < 2) return;
     const frame = video.currentTime;
-    if (!this.workerBusy && frame !== this.lastFrame) {
+    if (!this.workerBusy && !this.waiting && frame !== this.lastFrame) {
       this.lastFrame = frame;
       this.workerBusy = true;
       const generation = this.generation;
@@ -198,6 +297,8 @@ export class LivePoseTracker {
     this.generation++;
     this.lastFrame = null;
     this.workerPose = null;
+    this.waiting?.image?.close();
+    this.waiting = this.mask = null;
     this._showView(null);
     this.worker?.postMessage({ type: 'reset' });
   }

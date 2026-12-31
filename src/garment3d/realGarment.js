@@ -73,11 +73,21 @@ function fabricTile(garment, look, scale) {
   const { base, accent, trim } = garment.palette;
   const pattern = garment.pattern ?? (look === 'floral' ? 'floral' : null);
   const size = pattern === 'floral' ? 512 : 128;
+  const denim = look === 'denim' && !pattern;
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const c = canvas.getContext('2d');
   c.fillStyle = base;
   c.fillRect(0, 0, size, size);
   c.fillStyle = garment.patternColor ?? base;
+  if (denim) {
+    // Twill: blue threads run at a slant over white ones, unevenly dyed.
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const white = (x + y * 2) % 8 < 2 ? 0.2 : 0;
+      const worn = Math.random() * 0.13;
+      c.fillStyle = Math.random() < 0.5 ? `rgba(255,255,255,${white + worn})` : `rgba(8,14,30,${worn * 1.4})`;
+      c.fillRect(x, y, 1, 1);
+    }
+  }
   if (pattern === 'stripes') c.fillRect(0, 0, 32, 128);
   if (pattern === 'checks') { c.fillRect(0, 0, 64, 64); c.fillRect(64, 64, 64, 64); }
   if (pattern === 'dots') for (const [x, y] of [[32, 32], [96, 96]]) { c.beginPath(); c.arc(x, y, 14, 0, 7); c.fill(); }
@@ -284,6 +294,13 @@ export class RealGarment {
     }
     geometry.setIndex(kept);
     const hidden = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
+    // A little further away than it is, so that it hides the far side of the fabric but never the near one.
+    this.behind = { value: 0 };
+    hidden.onBeforeCompile = (shader) => {
+      shader.uniforms.uBehind = this.behind;
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uBehind;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z += uBehind * gl_Position.w;');
+    };
     this.personMesh = this._addMesh(geometry, hidden);
     this.personMesh.renderOrder = -2;
     // Bare neck, chest and arms, for where a real top covers more than the garment does. They reach
@@ -309,11 +326,15 @@ export class RealGarment {
       return !done.has(`${kept[from]} ${kept[from + 1]} ${kept[from + 2]}`);
     });
     pick(rest, covered, 90);
+    // Arms and chest share their shading, so no line shows where they meet.
+    const whole = new THREE.BufferGeometry().setAttribute('position', geometry.attributes.position);
+    whole.setIndex(bare);
+    whole.computeVertexNormals();
     const shape = (index) => {
       const part = new THREE.BufferGeometry();
       for (const name of ['position', 'skinIndex', 'skinWeight']) part.setAttribute(name, geometry.attributes[name]);
       part.setIndex(index);
-      part.computeVertexNormals();
+      part.setAttribute('normal', whole.attributes.normal);
       return part;
     };
     this.armMesh = this._addMesh(shape(bare.slice(0, armCount)), new THREE.MeshPhysicalMaterial({ roughness: 0.62, sheen: 0.15 }));
@@ -358,7 +379,7 @@ export class RealGarment {
     fabric.color.setScalar(m.detail ? (255 / DETAIL_GRAY) ** 2.2 : 1);
     const varsity = m.look === 'varsity';
     rib.color.set(varsity || garment.pattern ? trim ?? base : base).multiplyScalar(0.9);
-    string.color.set(m.look === 'plain' ? trim ?? base : '#ece7dc');
+    string.color.set(m.look === 'plain' ? trim ?? base : m.look === 'denim' ? '#c08a4a' : '#ece7dc');
     sleeve.color.set(varsity ? secondary : base);
     const shiny = garment.materialType === 'silk';
     for (const [material, color] of [[fabric, base], [rib, rib.color], [sleeve, sleeve.color]]) {
@@ -552,9 +573,7 @@ export class RealGarment {
     const { chestMesh } = this;
     chestMesh.material = this.m.cut.open || this.kind === 'blazer' ? this.chestShade : armMesh.material;
     chestMesh.visible = chestMesh.receiveShadow = true;
-    // The garment stays in the shadow pass, so sleeves shade the arms.
-    const materials = garment.material;
-    garment.material = this.hiddenMaterials ??= materials.map(() => new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    garment.visible = false;
     personMesh.visible = false;
     armMesh.visible = armMesh.receiveShadow = true;
     // Skin has to match the real hands, so it gets the even light of the room.
@@ -565,7 +584,7 @@ export class RealGarment {
     scene.environmentIntensity = even;
     armMesh.visible = chestMesh.visible = false;
     personMesh.visible = true;
-    garment.material = materials;
+    garment.visible = true;
     for (const item of others) item.visible = true;
   }
 
@@ -617,7 +636,8 @@ export class RealGarment {
     const s = 1 / this.scale;
     const point = (i) => {
       const p = landmarks[i];
-      if (!p || (p.visibility ?? 1) < 0.5) return null;
+      // Knees outside the picture are only guessed, and a wrong thigh would push through the hem.
+      if (!p || (p.visibility ?? 1) < 0.5 || p.y > 1.01 || p.x < -0.02 || p.x > 1.02) return null;
       return new THREE.Vector3((mirrored ? 0.5 - p.x : p.x - 0.5) * 2 * aspect, (0.5 - p.y) * 2, -(p.z ?? 0) * depth).multiplyScalar(s);
     };
     for (const side of ['L', 'R']) {
@@ -745,6 +765,8 @@ export class RealGarment {
     this.bones.forEach((bone, i) => matrix.multiplyMatrices(bone.matrixWorld, this.skeleton.boneInverses[i]).toArray(this.matrices, i * 16));
     this.cloth.step(this.matrices, clamp(dt, 1 / 120, 0.1), 1, options.windStrength ?? 0);
     this.group.scale.setScalar(this.scale);
+    // The camera sees 12 units of depth.
+    this.behind.value = (0.024 * this.scale) / 6;
     this.group.visible = true;
   }
 

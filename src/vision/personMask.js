@@ -2,7 +2,6 @@ import { ImageSegmenter } from '@mediapipe/tasks-vision';
 import { sortParts } from './maskParts.js';
 
 const SIZE = 256;
-// Reading pixels back makes the graphics card wait, so not every picture does it.
 const COLOR_EVERY = 3;
 
 /**
@@ -11,59 +10,43 @@ const COLOR_EVERY = 3;
  */
 export class PersonMask {
   static async create(vision, delegate) {
-    const build = (choice) => ImageSegmenter.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: '/models/selfie_multiclass_256x256.tflite', delegate: choice },
-      runningMode: 'VIDEO',
-      outputCategoryMask: false,
-      outputConfidenceMasks: true,
-    });
-    const segmenter = await build(delegate).catch((error) => {
+    const mask = new PersonMask();
+    await mask.use(vision, delegate).catch((error) => {
       if (delegate === 'CPU') throw error;
-      return build('CPU');
+      return mask.use(vision, 'CPU');
     });
-    return new PersonMask(segmenter);
+    return mask;
   }
 
-  constructor(segmenter) {
-    this.segmenter = segmenter;
-    const canvas = (options) => {
-      const made = typeof OffscreenCanvas === 'undefined'
-        ? Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE })
-        : new OffscreenCanvas(SIZE, SIZE);
-      return made.getContext('2d', options);
-    };
-    this.context = canvas();
-    this.reader = canvas({ willReadFrequently: true });
+  constructor() {
+    this.segmenter = null;
+    this.reader = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true });
     this.colors = null;
     this.count = 0;
     this.lastTimestamp = -1;
   }
 
-  /** The part of the picture around the body, as x, y, width and height from 0 to 1. */
-  _crop(pose) {
-    const seen = pose.filter((point) => (point.visibility ?? 1) > 0.3);
-    if (seen.length < 4) return [0, 0, 1, 1];
-    const xs = seen.map((point) => point.x);
-    const ys = seen.map((point) => point.y);
-    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const [w, h] = [right - left, bottom - top];
-    const x0 = Math.max(0, left - w * 0.22 - 0.04);
-    const x1 = Math.min(1, right + w * 0.22 + 0.04);
-    const y0 = Math.max(0, top - h * 0.28);
-    const y1 = Math.min(1, bottom + h * 0.12);
-    return x1 - x0 > 0.05 && y1 - y0 > 0.05 ? [x0, y0, x1 - x0, y1 - y0] : [0, 0, 1, 1];
+  /** Runs the model on the graphics card or on the processor. */
+  async use(vision, delegate) {
+    const next = await ImageSegmenter.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: '/models/selfie_multiclass_256x256.tflite', delegate },
+      runningMode: 'VIDEO',
+      outputCategoryMask: false,
+      outputConfidenceMasks: true,
+    });
+    this.segmenter?.close();
+    this.segmenter = next;
+    this.delegate = delegate;
   }
 
-  /** Returns hair, body skin, face and clothes as four bytes for each pixel, or null. */
-  segment(image, timestamp, pose) {
-    const width = image.videoWidth || image.width;
-    const height = image.videoHeight || image.height;
-    const crop = this._crop(pose);
-    const [x, y, w, h] = crop;
-    this.context.drawImage(image, x * width, y * height, w * width, h * height, 0, 0, SIZE, SIZE);
+  /** Returns hair, body skin, face and clothes as four bytes for each pixel, or null.
+   * `image` is the part of the picture given by `crop`, `aspect` the width of the whole picture over its height. */
+  segment(image, timestamp, pose, crop, aspect) {
     const ts = Math.max(Math.floor(timestamp), this.lastTimestamp + 1);
     this.lastTimestamp = ts;
-    const result = this.segmenter.segmentForVideo(this.context.canvas, ts);
+    this.reader.drawImage(image, 0, 0, SIZE, SIZE);
+    const pixels = this.reader.getImageData(0, 0, SIZE, SIZE).data;
+    const result = this.segmenter.segmentForVideo(image, ts);
     try {
       const masks = result.confidenceMasks;
       if (!masks || masks.length < 6) return null;
@@ -76,8 +59,8 @@ export class PersonMask {
         // Zips, buttons and other small things belong to the clothes.
         data[i * 4 + 3] = Math.min(1, clothes[i] + other[i]) * 255;
       }
-      const { sleeves, ends } = sortParts({ data, size: SIZE, crop }, other, pose, width / height);
-      if (!this.colors || this.count++ % COLOR_EVERY === 0) this.colors = this._colors(data, crop, pose);
+      const { sleeves, ends } = sortParts({ data, size: SIZE, crop }, other, pose, aspect, pixels, this.colors);
+      if (!this.colors || this.count++ % COLOR_EVERY === 0) this.colors = this._colors(data, pixels, crop, pose);
       return { data, size: SIZE, crop, sleeves, ends, colors: this.colors };
     } finally {
       result.close();
@@ -85,9 +68,7 @@ export class PersonMask {
   }
 
   /** Average colors, from 0 to 1, of the face, the real top (middle and sides) and the trousers. */
-  _colors(data, crop, pose) {
-    this.reader.drawImage(this.context.canvas, 0, 0);
-    const pixels = this.reader.getImageData(0, 0, SIZE, SIZE).data;
+  _colors(data, pixels, crop, pose) {
     const toMask = ({ x, y }) => [((x - crop[0]) / crop[2]) * SIZE, ((y - crop[1]) / crop[3]) * SIZE];
     const [ls, rs, lh, rh] = [11, 12, 23, 24].map((i) => toMask(pose[i]));
     const top = [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2];
@@ -142,6 +123,6 @@ export class PersonMask {
   }
 
   dispose() {
-    this.segmenter.close();
+    this.segmenter?.close();
   }
 }

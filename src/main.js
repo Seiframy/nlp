@@ -683,9 +683,10 @@ class VirtualTryOnApp {
     // Between two pictures nothing may move, or the garment slides over a body that stands still.
     const stepTime = view ? Math.min(Math.max(view.at - (this.shownView?.at ?? view.at - 33), 8), 100) / 1000 : dt;
     this.shownView = view;
-    if (view?.mask && rawLandmarks && !sameView) {
+    if (view?.mask && rawLandmarks && view.mask !== this.measuredMask) {
+      this.measuredMask = view.mask;
       this.silhouette.updateSleeve(view.mask.ends);
-      this.silhouette.update(view.mask, rawLandmarks, view.image.width / view.image.height,
+      this.silhouette.update(view.mask, view.mask.pose, view.image.width / view.image.height,
         // The size on screen, brought back to the size in the camera picture.
         this.sim.initialized ? this.sim.smoothedShoulderW / 2 / this._cover(view.image.width, view.image.height)[1] : null,
         this.renderer.real?.looseness());
@@ -728,6 +729,10 @@ class VirtualTryOnApp {
       this.dom.trackingBadge.classList.toggle('locked', locked);
       const total = this.fpsSamples.reduce((sum, sample) => sum + sample, 0);
       // With a camera, only new tracked pictures count.
+      if (view && this.poseTracker.shownAt.length === 20 && this.poseTracker.rate < 16) {
+        const { clientWidth, clientHeight } = this.dom.viewportFrame;
+        this.renderer.drawLess(clientWidth, clientHeight);
+      }
       const avgFps = view ? Math.round(this.poseTracker.rate) : total ? Math.round(this.fpsSamples.length / total) : 0;
       this.dom.trackingLabel.textContent = locked
         ? `Tracking ${this._pointCount(activeLandmarks)} points · ${avgFps} FPS`

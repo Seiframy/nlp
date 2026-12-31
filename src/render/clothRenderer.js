@@ -230,8 +230,16 @@ export class ClothRenderer {
     this.camera.bottom = -1;
     this.camera.updateProjectionMatrix();
     // The camera picture has 720 rows, so more than about 1080 would only cost time.
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.max(1, 1080 / Math.max(height, 1))));
+    const rows = this.cameraRows ? 720 / Math.max(height, 1) : Math.max(1, 1080 / Math.max(height, 1));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, rows));
     this.renderer.setSize(width, height, false);
+  }
+
+  /** Draws no more rows than the camera has, for computers that are too slow for a sharper picture. */
+  drawLess(width, height) {
+    if (this.cameraRows) return;
+    this.cameraRows = true;
+    this.setSize(width, height);
   }
 
   /** Shows a ready-made 3D garment instead of the generated cloth, or null to go back. */

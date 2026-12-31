@@ -8,6 +8,21 @@ function toLine(x, y, a, b) {
   return Math.hypot(x - a.x - dx * t, y - a.y - dy * t);
 }
 
+/** The part of the picture around the body, as x, y, width and height from 0 to 1. */
+export function cropAround(pose) {
+  const seen = pose.filter((point) => (point.visibility ?? 1) > 0.3);
+  if (seen.length < 4) return [0, 0, 1, 1];
+  const xs = seen.map((point) => point.x);
+  const ys = seen.map((point) => point.y);
+  const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const [w, h] = [right - left, bottom - top];
+  const x0 = Math.max(0, left - w * 0.22 - 0.04);
+  const x1 = Math.min(1, right + w * 0.22 + 0.04);
+  const y0 = Math.max(0, top - h * 0.28);
+  const y1 = Math.min(1, bottom + h * 0.12);
+  return x1 - x0 > 0.05 && y1 - y0 > 0.05 ? [x0, y0, x1 - x0, y1 - y0] : [0, 0, 1, 1];
+}
+
 /** The face from above the brows to the chin, as a line with a radius. Beards are often labeled as clothes. */
 export function faceShape(point) {
   const [eyes, mouth] = [[2, 5], [9, 10]].map(([a, b]) => ({ x: (point(a).x + point(b).x) / 2, y: (point(a).y + point(b).y) / 2 }));
@@ -29,12 +44,35 @@ export function handShapes(point, seen, shoulder) {
 }
 
 /**
+ * A dark sleeve in poor light is often labeled as skin. Its color tells: skin in the shade is only darker
+ * than the face, while the sleeve has the color of the top.
+ */
+export function sleevesAreClothes(data, pixels, colors, keep) {
+  const { skin, middle, sides } = colors ?? {};
+  const top = [middle, sides].filter(Boolean);
+  const away = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  if (!skin || !top.length || away(skin, top[0]) < 0.22) return;
+  const tone = skin[0] ** 2 + skin[1] ** 2 + skin[2] ** 2;
+  const c = [0, 0, 0];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + SKIN] < 60) continue;
+    for (let k = 0; k < 3; k++) c[k] = pixels[i + k] / 255;
+    const light = clamp((c[0] * skin[0] + c[1] * skin[1] + c[2] * skin[2]) / tone, 0.5, 1.15);
+    const toSkin = away(c, skin.map((value) => value * light));
+    const toTop = Math.min(...top.map((color) => away(c, color)));
+    if (toTop > 0.2 || toTop > toSkin * 0.6 || keep(i / 4)) continue;
+    data[i + CLOTHES] = Math.min(255, data[i + CLOTHES] + data[i + SKIN]);
+    data[i + SKIN] = 0;
+  }
+}
+
+/**
  * Corrects the labels with what the tracked body tells about each place, and finds real sleeves.
  * `data` holds hair, skin, face and clothes for each pixel, `other` the small things that have no label.
  * Returns for the person's left and right arm how much of the upper arm and forearm is covered,
  * and where a short sleeve ends.
  */
-export function sortParts({ data, size, crop }, other, pose, aspect) {
+export function sortParts({ data, size, crop }, other, pose, aspect, pixels = null, colors = null) {
   const point = (i) => ({ x: pose[i].x * aspect, y: pose[i].y });
   const seen = (i) => (pose[i].visibility ?? 1) > 0.5;
   const shoulder = Math.hypot(point(11).x - point(12).x, point(11).y - point(12).y);
@@ -56,8 +94,15 @@ export function sortParts({ data, size, crop }, other, pose, aspect) {
       data[i * 4 + CLOTHES] = 0;
     });
   }
+  const hands = handShapes(point, seen, shoulder);
+  if (pixels) {
+    sleevesAreClothes(data, pixels, colors, (i) => {
+      const [x, y] = [toX(i % size), toY(Math.floor(i / size))];
+      return hands.some((hand) => Math.hypot(x - hand.x, y - hand.y) < hand.radius * 0.8);
+    });
+  }
   // A phone or a cup belongs to the hand that holds it.
-  for (const { x: hx, y: hy, radius } of handShapes(point, seen, shoulder)) {
+  for (const { x: hx, y: hy, radius } of hands) {
     area(hx - radius, hx + radius, hy - radius, hy + radius, (i, x, y) => {
       if (Math.hypot(x - hx, y - hy) > radius) return;
       const held = Math.min(data[i * 4 + CLOTHES], other[i] * 255);

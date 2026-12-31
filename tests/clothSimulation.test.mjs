@@ -11,6 +11,8 @@ import { settleDepth } from '../src/vision/bodyShape.js';
 import { sortParts } from '../src/vision/maskParts.js';
 import { Silhouette } from '../src/vision/silhouette.js';
 import { GarmentCloth } from '../src/garment3d/garmentCloth.js';
+import { FasterDelegate } from '../src/vision/fasterDelegate.js';
+import { sleevesAreClothes } from '../src/vision/maskParts.js';
 import { LivePoseTracker } from '../src/vision/livePoseTracker.js';
 
 await initRustPhysics(readFileSync(new URL('../public/wasm/cloth_physics.wasm', import.meta.url)));
@@ -404,10 +406,11 @@ function makeSyntheticLandmarks(t = 0) {
   let worker;
   try {
     globalThis.Worker = class {
-      constructor() { worker = this; this.messages = []; }
+      // The first worker tracks the body, the second one makes the cut-out.
+      constructor() { worker ??= this; this.messages = []; }
       postMessage(data) {
         this.messages.push(data);
-        if (data.type === 'init') this.onmessage({ data: { type: 'ready', delegate: 'GPU' } });
+        if (data.type === 'init' && worker === this) this.onmessage({ data: { type: 'ready', delegate: 'GPU' } });
       }
       terminate() {}
     };
@@ -430,19 +433,19 @@ function makeSyntheticLandmarks(t = 0) {
     tracker.detect(video, 160);
     await Promise.resolve();
     assert.equal(frames().length, 2, 'Only one frame may be in flight');
-    assert.equal(tracker.detect(video, 700), null, 'A stalled worker must not keep a stale pose visible');
+    assert.equal(tracker.detect(video, 1700), null, 'A stalled worker must not keep a stale pose visible');
 
     tracker.reset();
     worker.onmessage({ data: { type: 'pose', pose, generation: frames()[1].generation, timestamp: 140 } });
-    assert.equal(tracker.detect(video, 720), null, 'A previous source must not restore its pose');
+    assert.equal(tracker.detect(video, 1720), null, 'A previous source must not restore its pose');
     await Promise.resolve();
     tracker.local.init = async () => { tracker.local.ready = true; };
     tracker.local.setScanMode = async (enabled) => { tracker.local.scanMode = enabled; };
     tracker.local.detect = () => pose;
     await tracker.setScanMode(true);
-    assert.equal(tracker.detect(video, 740, true), pose, 'A scan must use the synchronous tracker');
+    assert.equal(tracker.detect(video, 1740, true), pose, 'A scan must use the synchronous tracker');
     await tracker.setScanMode(false);
-    assert.equal(tracker.detect(video, 760), null);
+    assert.equal(tracker.detect(video, 1760), null);
     tracker.dispose();
   } finally {
     globals.forEach((name, i) => {
@@ -450,6 +453,27 @@ function makeSyntheticLandmarks(t = 0) {
       else delete globalThis[name];
     });
   }
+}
+
+// A slow graphics card is compared with the processor once, and the faster one stays.
+{
+  const run = (gpu, cpu) => {
+    const choice = new FasterDelegate(40);
+    let delegate = 'GPU';
+    for (let i = 0; i < 40; i++) delegate = choice.add(delegate, delegate === 'GPU' ? gpu : cpu) ?? delegate;
+    return delegate;
+  };
+  assert.equal(run(20, 5), 'GPU');
+  assert.equal(run(120, 60), 'CPU');
+  assert.equal(run(120, 300), 'GPU');
+}
+
+// Dark sleeves that were labeled as skin become clothes, skin in the shade stays skin.
+{
+  const colors = { skin: [0.8, 0.6, 0.5], middle: [0.1, 0.1, 0.12], sides: null };
+  const data = new Uint8Array([0, 200, 0, 20, 0, 200, 0, 20]);
+  sleevesAreClothes(data, [30, 28, 32, 255, 110, 82, 69, 255], colors, () => false);
+  assert.deepEqual([...data], [0, 0, 0, 220, 0, 200, 0, 20]);
 }
 
 // A person who stands slightly turned is measured once, and the garment is not recut again.

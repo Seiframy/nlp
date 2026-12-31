@@ -21,7 +21,7 @@ export class SizePanel {
       <div class="size-colors" role="group" aria-label="Color"></div>
       <div class="size-list"></div>
       <p class="size-fit" role="status"></p>
-      <p class="size-credit">3D model: <a href="https://sketchfab.com/3d-models/underrated-hoodie-9b898f0b2be344cfa07ba6b3a83708b4" target="_blank" rel="noopener">UnderRated Hoodie</a> by <a href="https://sketchfab.com/underratedhoodie" target="_blank" rel="noopener">UnderRated</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, refitted and recolored, prints removed.</p>`;
+      <p class="size-credit">3D model: <a href="https://sketchfab.com/3d-models/underrated-hoodie-9b898f0b2be344cfa07ba6b3a83708b4" target="_blank" rel="noopener">UnderRated Hoodie</a> by <a href="https://sketchfab.com/underratedhoodie" target="_blank" rel="noopener">UnderRated</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, refitted, recut and recolored, prints removed.</p>`;
     this.rows = {};
   }
 
@@ -42,7 +42,7 @@ export class SizePanel {
     this.rows = {};
     for (const part of ['.size-list', '.size-grades', '.size-colors']) this.box.querySelector(part).replaceChildren();
     this.box.querySelector('strong').textContent = `${name} size`;
-    this.box.querySelector('.size-credit').hidden = !['hoodie', 'varsity'].includes(garment.kind);
+    this.box.querySelector('.size-credit').hidden = !['hoodie', 'varsity', 'blouse', 'vest'].includes(garment.kind);
     for (const [name, label, less, more] of this._fields()) {
       const row = document.createElement('label');
       row.className = 'slider-row';

@@ -2,6 +2,9 @@
 // and the body's depth as a share of its width.
 const LEVELS = { chest: { at: 0.36, half: 0.436, deep: 0.74, most: 1.45 }, waist: { at: 0.66, half: 0.394, deep: 0.8, most: 1.6 } };
 
+// Up to here a far edge simply means a wider body.
+const WIDER = 1.32;
+
 /** Reads how wide the person really is from the mask, so the garment covers their own outline. */
 export class Silhouette {
   constructor() {
@@ -13,6 +16,8 @@ export class Silhouette {
     this.samples = { chest: [], waist: [] };
     this.ends = [];
     this.sleeve = null;
+    this.offsets = [];
+    this.offset = 0;
   }
 
   /**
@@ -31,6 +36,7 @@ export class Silhouette {
     if (torso < 0.05 || (!known && shoulder / torso < 0.62)) return this.girth;
     // A turned body shows a mix of its width and its depth.
     const facing = Math.min(1, flat / shoulder);
+    const offsets = [];
     for (const [name, { at, half, deep, most }] of Object.entries(LEVELS)) {
       const expected = half * shoulder * Math.hypot(facing, deep * Math.sqrt(1 - facing * facing)) * loose[name];
       const x = top.x + (hip.x - top.x) * at;
@@ -42,7 +48,14 @@ export class Silhouette {
       // An arm in front of the edge hides it, so that side is skipped.
       const found = sides.filter((value) => value !== null);
       if (!found.length) continue;
-      const width = (found.reduce((sum, value) => sum + value, 0) / found.length) * aspect;
+      let width = (found.reduce((sum, value) => sum + value, 0) / found.length) * aspect;
+      if (found.length === 2) offsets.push(((sides[1] - sides[0]) / 2) * aspect);
+      else if (width > expected * WIDER) {
+        // Only one edge is visible and it is far out. The body is partly wider and partly off the middle.
+        const own = expected * WIDER * (width / expected / WIDER) ** 0.35;
+        offsets.push((width - own) * (sides[1] === null ? -1 : 1));
+        width = own;
+      }
       const list = this.samples[name];
       list.push(Math.min(most, Math.max(0.88, width / expected)));
       if (list.length > 40) list.shift();
@@ -50,6 +63,13 @@ export class Silhouette {
       // Once known, the shape only changes for a clear reason, so the garment is not recut all the time.
       const settled = list.length === 40 && Math.abs(middle - this.girth[name]) < 0.05;
       if (!settled) this.girth[name] += (middle - this.girth[name]) * 0.15;
+    }
+    // Backs and bellies move the body away from the line between shoulders and hips.
+    if (offsets.length) {
+      this.offsets.push(offsets.reduce((sum, value) => sum + value, 0) / offsets.length);
+      if (this.offsets.length > 9) this.offsets.shift();
+      const middle = [...this.offsets].sort((a, b) => a - b)[this.offsets.length >> 1];
+      this.offset += (Math.min(0.22, Math.max(-0.22, middle / shoulder)) * shoulder - this.offset) * 0.25;
     }
     // Sleeves often hide one level. It then follows the other one, only less strongly.
     const { chest, waist } = this.samples;

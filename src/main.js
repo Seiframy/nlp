@@ -783,6 +783,8 @@ class VirtualTryOnApp {
     }, {
       dt, aspect, mirrored: this.mirrored, options: this.userOptions,
       masked: Boolean(this.mode === 'camera' && this.poseTracker.view?.mask), girth: this.silhouette.girth, ownSleeve: this.silhouette.sleeve,
+      // From picture heights to the size on screen.
+      offset: this.poseTracker.view ? this.silhouette.offset * 2 * this._cover(this.poseTracker.view.image.width, this.poseTracker.view.image.height)[1] * (this.mirrored ? -1 : 1) : 0,
     });
     return rig;
   }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GarmentCloth } from './garmentCloth.js';
 import { loadGarment } from './loadGarment.js';
-import { Tailor, mix } from './tailor.js';
+import { Tailor, mix, smooth } from './tailor.js';
 
 /** Small tiling normal map of brushed cotton. */
 function fleeceNormals() {
@@ -383,13 +383,13 @@ export class RealGarment {
     this.fitKey = '';
   }
 
-  /** Recuts the garment only when a size or the measured person really changed. */
   /** How much wider the garment is cut than the body inside it. */
   looseness() {
     const { chest, waist, bodyChest, bodyWaist } = this.sizes;
     return { chest: chest / bodyChest, waist: waist / bodyWaist };
   }
 
+  /** Recuts the garment only when a size or the measured person really changed. */
   _fit(measured, options, own, ownSleeve) {
     const { sizes, person } = this;
     const near = (key, value) => { if (Math.abs(person[key] - value) > 0.015) person[key] = value; };
@@ -407,12 +407,14 @@ export class RealGarment {
       length: sizes.length * (options.lengthScale ?? 1),
     };
     // A short sleeve reaches as far as the person's own, so their real arm goes on right below it.
-    const [top, elbow] = ['uarmL', 'farmL'].map((name) => this.m.bind[this.m.bones.indexOf(name)][1]);
+    const [top, elbow, wrist] = ['uarmL', 'farmL', 'handL'].map((name) => this.m.bind[this.m.bones.indexOf(name)][1]);
     const { cut } = this.m;
     if (ownSleeve !== null && cut.sleeves && cut.cuff > elbow) {
       const short = (ownSleeve - (top - cut.cuff) / (top - elbow)) * this.armLength * 0.5 * person.arms * 100 + 1.5;
       size.sleeve += Math.round(clamp(short - (sizes.sleeve - this.base.sleeve), 0, 11));
     }
+    // Long sleeves end at the wrist.
+    if (cut.sleeves && cut.cuff < elbow) size.sleeve += clamp((cut.cuff - wrist) * 100, 0, 5);
     const crinkle = options.crinkleIntensity ?? 1;
     const creases = clamp((crinkle / 1.8) ** 2, 0, 1) * 0.8;
     // Folds that are part of the surface image become deeper or flatter.
@@ -427,9 +429,43 @@ export class RealGarment {
     });
   }
 
-  _place(name, position, turn) {
+  /** `along` and `length` stretch a limb, so that its sleeve reaches exactly as far as the visible arm. */
+  _place(name, position, turn, along = null, length = 0) {
     const bone = this.bones[this.m.bones.indexOf(name)];
     bone.matrixWorld.compose(position, turn, new THREE.Vector3(1, 1, 1));
+    if (!along) return;
+    const { x, y, z } = along.clone().normalize();
+    const k = length / along.length() - 1;
+    bone.matrixWorld.multiply(new THREE.Matrix4().set(
+      1 + k * x * x, k * x * y, k * x * z, 0,
+      k * x * y, 1 + k * y * y, k * y * z, 0,
+      k * x * z, k * y * z, 1 + k * z * z, 0,
+      0, 0, 0, 1,
+    ));
+  }
+
+  /** How far a point of the arm has to move in depth to lie outside the dressed trunk. */
+  _clear(point, torso, shoulders, side) {
+    const back = torso.clone().invert();
+    const p = point.clone().sub(shoulders);
+    p.x -= this.offset;
+    p.applyQuaternion(back);
+    // Above the armpit and below the hem the trunk is not in the way.
+    const amount = smooth(0.04, 0.12, -p.y) * (1 - smooth(0.62, 0.75, -p.y));
+    if (!amount) return 0;
+    const { chest, waist, bodyChest, bodyWaist } = this.sizes;
+    const down = smooth(0.12, 0.36, -p.y);
+    const wide = mix(0.158 * this.person.chest * (chest / bodyChest), 0.148 * this.person.waist * (waist / bodyWaist) * 0.95, down) + 0.045;
+    const deep = wide * 0.72 + 0.012;
+    const view = new THREE.Vector3(0, 0, 1).applyQuaternion(back);
+    const [px, pz, vx, vz] = [p.x / wide, p.z / deep, view.x / wide, view.z / deep];
+    const inside = 1 - px * px - pz * pz;
+    if (inside <= 0) return 0;
+    // The arm at the near side comes out toward the camera, the far one behind the body.
+    const near = new THREE.Vector3(side, 0, 0).applyQuaternion(torso).z;
+    const front = Math.abs(near) > 0.35 ? near > 0 : point.z >= shoulders.z - 0.02;
+    const [a, b] = [vx * vx + vz * vz, px * vx + pz * vz];
+    return ((-b + (front ? 1 : -1) * Math.sqrt(b * b + a * inside)) / a) * amount;
   }
 
   /** Poses the skeleton from the tracked body. The model's left is the side at the right of the screen. */
@@ -446,7 +482,9 @@ export class RealGarment {
     this.torsoTop = shoulders.clone();
     this.torsoDown = up.clone().negate();
     const rigid = (name) => at(name).sub(middle).applyQuaternion(torso).add(shoulders);
-    for (const name of ['pelvis', 'spine', 'chest']) this._place(name, rigid(name), torso);
+    // The trunk sits where the person's outline is, while the arms stay on the tracked joints.
+    const trunk = (name, share = 1) => { const p = rigid(name); p.x += this.offset * share; return p; };
+    for (const name of ['pelvis', 'spine', 'chest']) this._place(name, trunk(name), torso);
     this._legs(landmarks, view, torso, rigid, at, dt);
 
     for (const [side, tag] of [['L', 'R'], ['R', 'L']]) {
@@ -459,7 +497,7 @@ export class RealGarment {
       // and the sleeve does not sink into the body.
       const outward = right.z * Math.sign(at(`uarm${side}`).x) * ((this.person.chest - 1) * 0.17 + (this.looseness().chest - 1) * 0.2 + 0.01);
       if (this.masked) joint.z += outward;
-      this._place(`clav${side}`, rigid(`clav${side}`).addScaledVector(shrug, 0.5), torso);
+      this._place(`clav${side}`, trunk(`clav${side}`, 0.5).addScaledVector(shrug, 0.5), torso);
       const elbowRest = at(`farm${side}`).sub(at(`uarm${side}`));
       const handRest = at(`hand${side}`).sub(at(`farm${side}`));
       const elbowPoint = vector(rig[`el${tag}`]).multiplyScalar(s);
@@ -475,12 +513,16 @@ export class RealGarment {
       // Over the tracked picture the sleeve has to lie exactly on the visible arm.
       const upper = this._limb(elbowPoint.clone().sub(this.masked ? joint : seenShoulder), elbowRest.length(), memory, 'upper', seen[0], dt);
       const elbow = joint.clone().add(upper);
+      const outside = (p) => { if (this.masked) p.z += this._clear(p, torso, shoulders, side === 'L' ? 1 : -1); return p; };
+      outside(elbow);
+      upper.copy(elbow).sub(joint);
       const fore = this._limb(wristPoint.sub(this.masked ? elbow : elbowPoint), handRest.length(), memory, 'fore', seen[0] && seen[1], dt);
+      const wrist = outside(elbow.clone().add(fore));
+      fore.copy(wrist).sub(elbow);
       const upperTurn = swing(elbowRest.clone().applyQuaternion(torso), upper).multiply(torso);
       const foreTurn = swing(handRest.clone().applyQuaternion(upperTurn), fore).multiply(upperTurn);
-      this._place(`uarm${side}`, joint, upperTurn);
-      this._place(`farm${side}`, elbow, foreTurn);
-      const wrist = elbow.clone().add(fore);
+      this._place(`uarm${side}`, joint, upperTurn, elbowRest, upper.length());
+      this._place(`farm${side}`, elbow, foreTurn, handRest, fore.length());
       this._place(`hand${side}`, wrist, foreTurn);
       this._hand(side, hand, wrist, view);
       const knuckles = [17, 18, 19, 20, 21, 22].filter((i) => (i % 2 === 1) === ((tag === 'L') === view.mirrored)).map((i) => landmarks[i]);
@@ -565,7 +607,7 @@ export class RealGarment {
         const scaled = Object.fromEntries(['shoulder', 'elbow', 'end', 'wrist', 'hand'].map((name) => [name, arm[name].clone().multiplyScalar(s)]));
         return { ...scaled, handRadius: arm.handRadius * s, low: arm.low };
       }),
-      top: this.torsoTop.clone().multiplyScalar(s), down: this.torsoDown, width: this.width, length: reach, hood: this.kind === 'hoodie', open: cut.open || this.kind === 'blazer',
+      top: this.torsoTop.clone().multiplyScalar(s), down: this.torsoDown, width: this.width, length: reach, hood: Boolean(cut.hood), layer: Boolean(cut.layer), open: cut.open || this.kind === 'blazer',
     };
   }
 
@@ -586,6 +628,7 @@ export class RealGarment {
       const shinRest = at(`foot${side}`).sub(at(`shin${side}`));
       const memory = this.legs[side];
       const joint = rigid(`thigh${side}`);
+      joint.x += this.offset;
       const straight = (rest) => rest.clone().applyQuaternion(torso);
       const upper = this._limb(hip && knee ? knee.clone().sub(hip) : straight(thighRest), thighRest.length(), memory, 'upper', Boolean(hip && knee), dt);
       const lower = this._limb(knee && ankle ? ankle.sub(knee) : upper.clone(), shinRest.length(), memory, 'fore', Boolean(knee && ankle), dt);
@@ -687,7 +730,7 @@ export class RealGarment {
   }
 
   /** `measured` holds the person's shoulder width, torso height and arm length on screen. */
-  update(rig, landmarks, measured, { dt, aspect, mirrored, options = {}, masked = false, girth = { chest: 1, waist: 1 }, ownSleeve = null }) {
+  update(rig, landmarks, measured, { dt, aspect, mirrored, options = {}, masked = false, girth = { chest: 1, waist: 1 }, ownSleeve = null, offset = 0 }) {
     const bind = (name) => new THREE.Vector3(...this.m.bind[this.m.bones.indexOf(name)]);
     this.torsoLength ??= (bind('uarmL').y - bind('thighL').y) * SEEN.torso;
     this.shoulderSpan ??= bind('uarmL').x * 2 * SEEN.shoulders;
@@ -695,6 +738,7 @@ export class RealGarment {
     this.scale = (measured.shoulder / this.shoulderSpan + measured.torso / this.torsoLength) / 2;
     this.masked = masked;
     this.width = measured.shoulder;
+    this.offset = masked ? offset / this.scale : 0;
     this._fit(measured, options, girth, ownSleeve);
     this._pose(rig, landmarks, { aspect, mirrored, shoulder: measured.shoulder }, dt);
     const matrix = new THREE.Matrix4();

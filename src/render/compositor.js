@@ -92,6 +92,7 @@ uniform vec2 uSleeve;    // for each arm: does the sleeve end below the elbow
 uniform vec4 uTorso;     // shoulder middle, down direction
 uniform vec2 uTorsoSize; // shoulder width, distance from shoulders to hem
 uniform float uTorsoDepth;
+uniform float uLayer;
 uniform vec4 uCovered;   // for each arm: does a real sleeve cover the upper arm, and the forearm
 vec2 place(vec2 s) { return vec2((s.x - 0.5) * 2.0 * uAspect, (s.y - 0.5) * 2.0); }
 float along(vec2 p, vec2 a, vec2 b) {
@@ -156,6 +157,12 @@ float sleeve(vec2 p) {
     found = max(found, inside(d, uTorsoSize.x * 0.36));
   }
   return found;
+}
+/** The forearm, where the garment's sleeve goes far beyond the elbow. */
+float longSleeve(vec2 p) {
+  float r = uTorsoSize.x * 0.3;
+  vec2 reaches = step(uTorsoSize.x * 0.4, vec2(distance(uArm[1].xy, uArm[2].xy), distance(uArm[5].xy, uArm[6].xy)));
+  return max(reaches.x * inside(along(p, uArm[1].xy, uArm[2].xy), r), reaches.y * inside(along(p, uArm[5].xy, uArm[6].xy), r));
 }`;
 
 /** Garment coverage, what is in front of it, and the brightness of the real clothes. */
@@ -170,7 +177,7 @@ void main() {
   vec4 m = texture2D(uMaskView, vUv);
   float cover = texture2D(uGarment, vUv).a;
   vec2 p = place(vUv);
-  float front = max(max(m.g * openArm(p, 1.0), nearArm(p) * coveredArm(p, 1.0) * m.a), (1.0 - uHood) * max(m.r, m.b));
+  float front = max(max(m.g * openArm(p, 1.0), nearArm(p) * max(coveredArm(p, 1.0), uLayer) * m.a), (1.0 - uHood) * max(m.r, m.b));
   float light = dot(frameAt(vUv), vec3(0.299, 0.587, 0.114));
   gl_FragColor = vec4(cover, front, light * m.a, m.a);
 }`;
@@ -223,12 +230,16 @@ vec3 room(vec2 s) {
   vec3 close = mix(wide, near.rgb / max(near.a, 0.01), smoothstep(0.02, 0.3, near.a));
   return mix(close, exact.rgb / max(exact.a, 0.01), smoothstep(0.5, 0.95, exact.a));
 }
+float skinAround; // skin here or right next to here
 vec4 smoothMask(vec2 s) {
   vec4 m = texture2D(uMaskView, s);
+  skinAround = m.g;
   // Growing over the room is harmless, because the same room is put back there.
   for (int i = 0; i < 12; i++) {
     float a = float(i) * 0.5236;
-    m.a = max(m.a, texture2D(uMaskView, s + vec2(cos(a) / uAspect, sin(a)) * (i % 2 == 0 ? 0.004 : 0.008)).a);
+    vec4 next = texture2D(uMaskView, s + vec2(cos(a) / uAspect, sin(a)) * (i % 2 == 0 ? 0.004 : 0.008));
+    m.a = max(m.a, next.a);
+    skinAround = max(skinAround, next.g);
   }
   m.a *= 1.0 - max(m.r, max(m.g, m.b));
   return m;
@@ -260,6 +271,8 @@ void main() {
     // Real cuffs next to skin often count as skin, so their color decides.
     float top = min(distance(color, uColors[0]), distance(color, uColors[1]));
     float cuff = (1.0 - smoothstep(-0.05, 0.05, top - distance(color, uTone))) * smoothstep(0.15, 0.3, distance(uColors[0], uTone)) * atWrist(p);
+    // A vest is worn over the person's own top, which then stays as it is.
+    cuff *= 1.0 - uLayer;
     m.a = max(m.a, m.g * cuff);
     m.g *= 1.0 - cuff;
     float bare = openArm(p, 1.0);
@@ -267,7 +280,7 @@ void main() {
     // Only a real sleeve is replaced by a bare arm, so none can appear in front of the room.
     vec4 arm = texture2D(uSkin, vUv) * m.a;
     float drawn = coveredArm(p, 1.0);
-    front = max(front, nearArm(p) * drawn * arm.a);
+    front = max(front, nearArm(p) * mix(drawn * arm.a, m.a, uLayer));
     a *= 1.0 - front;
 
     // Real clothes that stick out around the garment give way to the room behind them.
@@ -279,6 +292,8 @@ void main() {
     // Never cut a hole into an arm: where no bare arm can be drawn, the real sleeve stays.
     float gone = coveredArm(p, 1.6) * (1.0 - smoothstep(0.9, 1.0, f.r)) * (1.0 - armCore(p) * (1.0 - clamp(arm.a, 0.0, 1.0)));
     float extra = m.a * max(near * max(torso, sleeve(p)) * (1.0 - bare), gone);
+    // A bare arm cannot show next to a long sleeve that covers it.
+    extra = max(extra, smoothstep(0.1, 0.5, skinAround) * longSleeve(p) * (1.0 - bare));
     float below = uKnowsLegs * smoothstep(-0.03, 0.0, down - uTopEnd);
     extra *= mix(1.0, isTop(color), below);
     vec4 legs = texture2D(uLegs, vUv);
@@ -300,11 +315,12 @@ void main() {
       behind = mix(behind, trousers, min(hem * 8.0, 1.0) * max(max(there.a, there.g) * mix(1.0, smoothstep(0.05, 0.2, legs.a), hidden), hips));
       extra = max(extra, m.a * hem);
     }
+    extra *= 1.0 - uLayer;
     color = mix(color, behind, extra);
 
     // Where the real top covers more than the garment does, the body is drawn in the person's skin tone.
     float chest = max(drawn, (1.0 - uOpen) * (1.0 - bare) * inside(middle, uTorsoSize.x * 0.65) * (1.0 - smoothstep(-0.25, -0.15, (down - uTorsoSize.y) / uTorsoSize.x)));
-    if (arm.a > 0.001) {
+    if (arm.a > 0.001 && uLayer < 0.5) {
       vec3 skin = arm.rgb / arm.a;
       #ifdef TONE_MAPPING
         skin = toneMapping(skin);
@@ -360,7 +376,7 @@ export class Compositor {
       uFrame: { value: this.frame }, uCover: { value: new THREE.Vector4(1, 1, 0, 0) }, uMirror: { value: 1 }, uHasMask: { value: 0 },
       uAspect: { value: 1 }, uArm: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) },
       uHand: { value: [new THREE.Vector4(), new THREE.Vector4()] }, uSleeve: { value: new THREE.Vector2() },
-      uTorsoDepth: { value: 0 }, uCovered: { value: new THREE.Vector4() }, uTorso: { value: new THREE.Vector4(0, 0, 0, -1) }, uTorsoSize: { value: new THREE.Vector2(1, 1) }, uHood: { value: 0 },
+      uTorsoDepth: { value: 0 }, uLayer: { value: 0 }, uCovered: { value: new THREE.Vector4() }, uTorso: { value: new THREE.Vector4(0, 0, 0, -1) }, uTorsoSize: { value: new THREE.Vector2(1, 1) }, uHood: { value: 0 },
       uMaskView: { value: this.mask.texture }, uGarment: { value: this.garment.texture },
       uColors: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uTopEnd: { value: 0 },
     };
@@ -464,6 +480,7 @@ export class Compositor {
     this.shared.uTorsoDepth.value = outline.top.z;
     uTorsoSize.value.set(outline.width, outline.length);
     uHood.value = outline.hood ? 1 : 0;
+    this.shared.uLayer.value = outline.layer ? 1 : 0;
     this.passes.final.uniforms.uOpen.value = outline.open ? 1 : 0;
   }
 

@@ -36,6 +36,9 @@ export class Silhouette {
     if (torso < 0.05 || (!known && shoulder / torso < 0.62)) return this.girth;
     // A turned body shows a mix of its width and its depth.
     const facing = Math.min(1, flat / shoulder);
+    // Seen from the front, a body reaches about equally far to both sides of its middle. An edge that is much
+    // further out belongs to something behind the person, such as a dark door next to a dark top.
+    const front = Math.min(1, Math.max(0, (facing - 0.68) / 0.17));
     const offsets = [];
     for (const [name, { at, half, deep, most }] of Object.entries(LEVELS)) {
       const expected = half * shoulder * Math.hypot(facing, deep * Math.sqrt(1 - facing * facing)) * loose[name];
@@ -46,14 +49,18 @@ export class Silhouette {
         return edge !== null && this._sleeveAt(mask, pose, x, y, side, edge) ? null : edge;
       });
       // An arm in front of the edge hides it, so that side is skipped.
+      if (sides[0] !== null && sides[1] !== null) {
+        const most = Math.min(...sides) * (1.12 + (1 - front) * 2);
+        sides.forEach((value, i) => { sides[i] = Math.min(value, most); });
+      }
       const found = sides.filter((value) => value !== null);
       if (!found.length) continue;
       let width = (found.reduce((sum, value) => sum + value, 0) / found.length) * aspect;
       if (found.length === 2) offsets.push(((sides[1] - sides[0]) / 2) * aspect);
       else if (width > expected * WIDER) {
         // Only one edge is visible and it is far out. The body is partly wider and partly off the middle.
-        const own = expected * WIDER * (width / expected / WIDER) ** 0.35;
-        offsets.push((width - own) * (sides[1] === null ? -1 : 1));
+        const own = expected * (WIDER - 0.17 * front) * (width / expected / WIDER) ** (0.35 * (1 - front));
+        offsets.push((width - own) * (1 - front) * (sides[1] === null ? -1 : 1));
         width = own;
       }
       const list = this.samples[name];

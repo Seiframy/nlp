@@ -197,6 +197,23 @@ export class LivePoseTracker {
     if (this.video && !this.scanMode) this._send(this.video, performance.now());
   }
 
+  /** Webcams deliver fewer pictures in poor light, and then nothing else can be faster. */
+  _countPictures(video) {
+    this.arrivals = [];
+    const count = () => {
+      if (video !== this.video) return;
+      this.arrivals.push(performance.now());
+      if (this.arrivals.length > 20) this.arrivals.shift();
+      video.requestVideoFrameCallback(count);
+    };
+    video.requestVideoFrameCallback?.(count);
+  }
+
+  get cameraRate() {
+    const { arrivals = [] } = this;
+    return arrivals.length > 1 ? ((arrivals.length - 1) * 1000) / (arrivals.at(-1) - arrivals[0]) : 0;
+  }
+
   _showView(view) {
     this.view?.image?.close();
     this.view = view;
@@ -249,6 +266,7 @@ export class LivePoseTracker {
       return this.local.detect(video, nowMs, captureMask);
     }
     if (!video || video.readyState < 2) return null;
+    if (video !== this.video) this._countPictures(video);
     this.video = video;
     // A cut-out that takes too long must not hold the picture back.
     if (this.waiting && nowMs - this.waiting.at > 1000) {

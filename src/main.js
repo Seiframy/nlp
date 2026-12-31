@@ -362,8 +362,8 @@ class VirtualTryOnApp {
     const openStream = (deviceId) =>
       navigator.mediaDevices.getUserMedia({
         video: deviceId
-          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-          : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: 'user' },
         audio: false,
       });
 
@@ -607,6 +607,14 @@ class VirtualTryOnApp {
    * Maps normalized [0..1] media coordinates into viewport-cropped [0..1] coordinates
    * when CSS object-fit: cover crops the video/demo frame to fill the stage.
    */
+  /** What takes the time, so that a slow computer can be told from a slow camera. */
+  _slowParts(total) {
+    const { elapsed, delegate, maskTime, maskDelegate, cameraRate } = this.poseTracker;
+    const ms = (value, on) => `${Math.round(value ?? 0)} ms${on ? ` ${on}` : ''}`;
+    const screen = total ? Math.round(this.fpsSamples.length / total) : 0;
+    return ` · camera ${Math.round(cameraRate)} · screen ${screen} · body ${ms(elapsed, delegate)} · cut-out ${ms(maskTime, maskDelegate)}`;
+  }
+
   /** How the picture fills the view: scale and offset for x and y. The longer side is cropped. */
   _cover(srcW, srcH) {
     const ratio = srcW / srcH / this.viewAspect;
@@ -729,13 +737,14 @@ class VirtualTryOnApp {
       this.dom.trackingBadge.classList.toggle('locked', locked);
       const total = this.fpsSamples.reduce((sum, sample) => sum + sample, 0);
       // With a camera, only new tracked pictures count.
-      if (view && this.poseTracker.shownAt.length === 20 && this.poseTracker.rate < 16) {
+      const slow = view && this.poseTracker.shownAt.length === 20 && this.poseTracker.rate < 16;
+      if (slow) {
         const { clientWidth, clientHeight } = this.dom.viewportFrame;
         this.renderer.drawLess(clientWidth, clientHeight);
       }
       const avgFps = view ? Math.round(this.poseTracker.rate) : total ? Math.round(this.fpsSamples.length / total) : 0;
       this.dom.trackingLabel.textContent = locked
-        ? `Tracking ${this._pointCount(activeLandmarks)} points · ${avgFps} FPS`
+        ? `Tracking ${this._pointCount(activeLandmarks)} points · ${avgFps} FPS${slow ? this._slowParts(total) : ''}`
         : this.mode === 'camera' ? 'Step into frame' : 'Loading pose…';
     }
 

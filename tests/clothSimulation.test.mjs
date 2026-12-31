@@ -455,6 +455,25 @@ function makeSyntheticLandmarks(t = 0) {
   }
 }
 
+// A dark door beside a dark top must not widen the garment or pull it sideways.
+{
+  const size = 100;
+  const data = new Uint8Array(size * size * 4);
+  const fill = (from, to) => { for (let y = 20; y < 95; y++) for (let x = from; x < to; x++) data[(y * size + x) * 4 + 3] = 255; };
+  const pose = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.1, visibility: 0 }));
+  [[11, 0.62, 0.25], [12, 0.38, 0.25], [23, 0.57, 0.62], [24, 0.43, 0.62]].forEach(([i, x, y]) => { pose[i] = { x, y, visibility: 1 }; });
+  const measure = (to) => {
+    data.fill(0);
+    fill(38, to);
+    const silhouette = new Silhouette();
+    for (let i = 0; i < 60; i++) silhouette.update({ data, size, crop: [0, 0, 1, 1] }, pose, 1, 0.24);
+    return silhouette;
+  };
+  const [plain, door] = [measure(62), measure(74)];
+  assert.ok(door.girth.waist < plain.girth.waist * 1.15, 'The door must not count as body');
+  assert.ok(Math.abs(door.offset) < 0.24 * 0.08, 'The garment must stay on the shoulders');
+}
+
 // A slow graphics card is compared with the processor once, and the faster one stays.
 {
   const run = (gpu, cpu) => {
